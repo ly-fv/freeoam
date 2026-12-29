@@ -1,0 +1,12 @@
+# 探测/研究临时目录
+.probe/
+.workbuddy/
+# Python
+__pycache__/
+*.pyc
+*.pyo
+# 构建产物
+dist/
+build/
+releases/
+*.spec

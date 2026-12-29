@@ -1,0 +1,283 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LZ75 驱动 · 自由者 LZ75 磁轴键盘</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="brand">
+    <div class="logo">LZ75</div>
+    <div class="brand-txt">
+      <h1>自由者 LZ75 磁轴键盘驱动</h1>
+      <p id="devline">正在连接键盘…</p>
+    </div>
+  </div>
+  <nav class="tabs" id="tabs">
+    <button data-tab="act" class="active">触发设置</button>
+    <button data-tab="travel">行程测试</button>
+    <button data-tab="light">灯光</button>
+    <button data-tab="settings">校准与设置</button>
+  </nav>
+  <button class="conn" id="connPill" title="点击重新连接"><span class="dot"></span><span id="connText">连接中…</span></button>
+</header>
+
+<main>
+  <!-- ============ 触发设置 ============ -->
+  <section class="tab-page active" id="tab-act">
+    <div class="col-main">
+      <div class="card board-card">
+        <div class="card-head">
+          <div>
+            <h2>按键触发行程</h2>
+            <p class="sub">点击键帽可多选（再点一次取消）。拖动右侧滑杆后点击“应用到选中按键”。</p>
+          </div>
+          <div class="row gap">
+            <button class="btn ghost" id="btnSelectAll">全选</button>
+            <button class="btn ghost" id="btnSelectNone">清空</button>
+          </div>
+        </div>
+        <div id="boardAct" class="board"></div>
+        <div class="legend">
+          <span><i class="sw" style="background:hsl(8 70% 52%)"></i>浅行程 易触发</span>
+          <span><i class="sw" style="background:hsl(110 60% 45%)"></i></span>
+          <span><i class="sw" style="background:hsl(205 70% 52%)"></i>深行程 防误触</span>
+          <span><i class="sw rt-sw">RT</i>开启快速触发</span>
+          <span><i class="sw sel-sw"></i>已选中</span>
+        </div>
+      </div>
+      <div class="card">
+        <div class="card-head">
+          <div>
+            <h2>快捷预设</h2>
+            <p class="sub">先选好按键再点预设；未选中任何按键时，预设会应用到全部 82 键。</p>
+          </div>
+        </div>
+        <div class="presets" id="presets"></div>
+      </div>
+    </div>
+
+    <aside class="col-side">
+      <div class="card panel-card" id="actPanel">
+        <h2>选中按键</h2>
+        <div class="selchips" id="selChips"><span class="muted">未选中任何按键</span></div>
+
+        <div class="field">
+          <div class="field-head"><label for="apRange">触发行程</label><output id="apOut">1.8 mm</output></div>
+          <input type="range" id="apRange" min="1" max="37" step="1" value="18">
+          <div class="range-scale"><span>0.1</span><span id="apMax">3.7 mm</span></div>
+        </div>
+
+        <div class="field switch-row">
+          <div>
+            <label for="rtChk">快速触发 RT</label>
+            <p class="hint">按键未完全抬起，只要回弹超过灵敏度就立刻复位并允许再次触发</p>
+          </div>
+          <input type="checkbox" id="rtChk" class="switch">
+        </div>
+
+        <div id="rtBox" class="subbox hidden">
+          <div class="field">
+            <div class="field-head"><label for="rtpRange">RT 按下灵敏度</label><output id="rtpOut">0.5 mm</output></div>
+            <input type="range" id="rtpRange" min="1" max="20" step="1" value="5">
+          </div>
+          <div class="field">
+            <div class="field-head"><label for="rtrRange">RT 抬起灵敏度</label><output id="rtrOut">0.5 mm</output></div>
+            <input type="range" id="rtrRange" min="1" max="20" step="1" value="5">
+          </div>
+          <p class="hint">固件按“回弹距离 &gt; 设定值”判定，实际动作距离约为设定值 + 0.1 mm。</p>
+        </div>
+
+        <div class="field switch-row">
+          <div>
+            <label for="advChk">高级：独立复位点</label>
+            <p class="hint" id="advHint">RT 关闭时：抬起使用单独的复位行程</p>
+          </div>
+          <input type="checkbox" id="advChk" class="switch">
+        </div>
+
+        <div id="relBox" class="subbox hidden">
+          <div class="field">
+            <div class="field-head"><label for="relRange" id="relLabel">复位行程</label><output id="relOut">1.8 mm</output></div>
+            <input type="range" id="relRange" min="1" max="37" step="1" value="18">
+          </div>
+        </div>
+
+        <div class="apply-row">
+          <button class="btn primary" id="btnApplySel" disabled>应用到选中</button>
+          <button class="btn" id="btnApplyAll">应用到全部</button>
+        </div>
+        <p class="hint">写入直接保存到键盘板载存储，断电后仍然生效。</p>
+      </div>
+    </aside>
+  </section>
+
+  <!-- ============ 行程测试 ============ -->
+  <section class="tab-page" id="tab-travel">
+    <div class="col-main">
+      <div class="card board-card">
+        <div class="card-head">
+          <div>
+            <h2>实时行程</h2>
+            <p class="sub">开启监听后按下任意键，实时显示每个键的下压深度（0.1 mm 分辨率）。离开本页会自动停止监听。</p>
+          </div>
+          <div class="row gap">
+            <button class="btn primary" id="btnMon">开始监听</button>
+          </div>
+        </div>
+        <div id="boardTravel" class="board"></div>
+        <div class="legend">
+          <span><i class="sw" style="background:hsl(200 70% 55%)"></i>轻按</span>
+          <span><i class="sw" style="background:hsl(100 65% 48%)"></i></span>
+          <span><i class="sw" style="background:hsl(40 85% 52%)"></i></span>
+          <span><i class="sw" style="background:hsl(4 80% 55%)"></i>触底</span>
+        </div>
+      </div>
+    </div>
+    <aside class="col-side">
+      <div class="card panel-card">
+        <h2>当前按下的键</h2>
+        <div id="travelList" class="travel-list"><span class="muted">暂无</span></div>
+        <h2 style="margin-top:20px">读数说明</h2>
+        <p class="hint">每个键的行程上限为 <b id="travelMax">3.7</b> mm。按键未完全抬起时只要回弹超过 RT 灵敏度就会重新就绪；配合“触发设置”页的 RT 选项即可体验急停手感。</p>
+      </div>
+    </aside>
+  </section>
+
+  <!-- ============ 灯光 ============ -->
+  <section class="tab-page" id="tab-light">
+    <div class="col-main">
+      <div class="card">
+        <div class="card-head">
+          <div>
+            <h2>灯效模式</h2>
+            <p class="sub">选择模式后在右侧调整亮度/速度/颜色，再点击“应用灯光”。</p>
+          </div>
+          <div class="row gap">
+            <button class="btn ghost" id="btnLightTour">自动巡览</button>
+            <button class="btn ghost" id="btnLightReload">重新读取</button>
+            <button class="btn primary" id="btnLightApply">应用灯光</button>
+          </div>
+        </div>
+        <div class="fx-grid" id="fxGrid"></div>
+      </div>
+    </div>
+    <aside class="col-side">
+      <div class="card panel-card">
+        <h2>灯光参数</h2>
+        <div class="field">
+          <div class="field-head"><label for="ltBright">亮度</label><output id="ltBrightOut">4</output></div>
+          <input type="range" id="ltBright" min="0" max="4" step="1" value="4">
+        </div>
+        <div class="field">
+          <div class="field-head"><label for="ltSpeed">速度</label><output id="ltSpeedOut">4</output></div>
+          <input type="range" id="ltSpeed" min="0" max="4" step="1" value="4">
+        </div>
+        <div class="field color-row">
+          <label for="ltColorA">颜色</label>
+          <input type="color" id="ltColorA" value="#ff0000">
+          <code id="ltColorAHex">#FF0000</code>
+        </div>
+        <div class="field">
+          <div class="field-head"><label for="ltDir">方向 / 变形</label><output id="ltDirOut">0</output></div>
+          <input type="range" id="ltDir" min="0" max="7" step="1" value="0">
+        </div>
+        <div class="field switch-row">
+          <div><label for="ltFull">全彩（循环变色）</label><p class="hint">开启后固件会在多种颜色间循环/渐变（忽略固定颜色）；单色效果请关闭</p></div>
+          <input type="checkbox" id="ltFull" class="switch">
+        </div>
+        <details class="rawbox">
+          <summary>原始数据（12 字节）</summary>
+          <code id="lightRaw"></code>
+        </details>
+      </div>
+    </aside>
+  </section>
+
+  <!-- ============ 校准与设置 ============ -->
+  <section class="tab-page" id="tab-settings">
+    <div class="grid2">
+      <div class="card">
+        <h2>性能</h2>
+        <div class="field">
+          <div class="field-head"><label for="setPolling">回报率</label></div>
+          <select id="setPolling">
+            <option value="1">1000 Hz</option>
+            <option value="2">2000 Hz</option>
+            <option value="4">4000 Hz</option>
+            <option value="8">8000 Hz</option>
+          </select>
+        </div>
+        <div class="field">
+          <div class="field-head"><label for="setDebounce">去抖（防连击/抗噪）</label><output id="setDebounceOut">3</output></div>
+          <input type="range" id="setDebounce" min="0" max="6" step="1" value="3">
+          <p class="hint">数值越大越稳但响应略慢；0 最快，出厂默认 3。改动立即生效并保存。</p>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>电源 / 休眠</h2>
+        <div class="field-inline">
+          <div><label for="setLightOff">背光关闭（秒）</label><input type="number" id="setLightOff" min="0" max="255" value="60"></div>
+          <div><label for="setSleep">键盘休眠（秒）</label><input type="number" id="setSleep" min="0" max="65535" value="1800"></div>
+        </div>
+        <button class="btn primary" id="btnSleepApply">保存休眠设置</button>
+        <p class="hint">0 表示不关闭/不休眠（固件会把 0 回读成默认值）。出厂默认 60 / 1800。</p>
+      </div>
+
+      <div class="card">
+        <h2>霍尔传感器校准</h2>
+        <p class="hint">更换轴体、感觉触发行程偏移或出现松手不断触时，建议校准。校准学习的是每个键的静止基线，<b>校准时不要按住按键</b>。</p>
+        <div class="calib-block">
+          <div class="row gap wrap">
+            <button class="btn" id="btnCalAll">全键校准</button>
+            <button class="btn ghost" id="btnCalAbort" disabled>中止</button>
+          </div>
+          <div class="progress hidden" id="calibProgress"><div class="bar" id="calibBar"></div></div>
+          <p class="hint" id="calibText">尚未开始。全键校准开始后，请按提示把每个键依次按到底再松开。</p>
+          <div id="calibGrid" class="calib-grid"></div>
+        </div>
+        <details class="rawbox">
+          <summary>单键校准</summary>
+          <p class="hint">选择要单键重新学习静止基线的按键（只把该键的静止值清零重新学习）。</p>
+          <div class="field-inline">
+            <select id="calKeySel"></select>
+            <button class="btn" id="btnCalKey">校准该键</button>
+          </div>
+        </details>
+      </div>
+
+      <div class="card">
+        <h2>备份与恢复</h2>
+        <p class="hint">备份包含：82 键触发参数、灯光设置、回报率、去抖、休眠时间。键位映射/宏不在备份范围内。</p>
+        <div class="row gap wrap">
+          <button class="btn primary" id="btnBackup">导出备份 JSON</button>
+          <label class="btn ghost file-btn">导入并恢复<input type="file" id="fileRestore" accept=".json,application/json" hidden></label>
+        </div>
+        <p class="hint" id="restoreHint"></p>
+      </div>
+
+      <div class="card">
+        <h2>恢复出厂触发参数</h2>
+        <p class="hint">把全部按键改回 1.8 mm、关闭 RT，并清除静止基线（自动重新学习）。此操作不可撤销，建议先导出备份。</p>
+        <button class="btn danger" id="btnResetKeys">全部键恢复默认行程</button>
+      </div>
+
+      <div class="card">
+        <h2>设备信息</h2>
+        <table class="info-table" id="infoTable"></table>
+      </div>
+    </div>
+    <div class="card log-card">
+      <h2>操作日志</h2>
+      <pre id="logBox"></pre>
+    </div>
+  </section>
+</main>
+
+<div id="toast" class="toast"></div>
+<script src="/static/app.js"></script>
+</body>
+</html>

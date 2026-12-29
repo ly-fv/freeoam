@@ -5,8 +5,7 @@
 __pycache__/
 *.pyc
 *.pyo
-# 构建产物
-dist/
-build/
+# 构建产物：dist/ 里的便携版 HTML 与启动器随仓库提交，方便直接下载
 releases/
+build/
 *.spec

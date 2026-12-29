@@ -1,0 +1,1998 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LZ75 驱动（便携版）· 自由者 LZ75 磁轴键盘</title>
+<style>
+:root {
+  --bg: #0a0e15;
+  --panel: #131a26;
+  --panel-2: #0f1520;
+  --line: #223047;
+  --line-2: #2d3d57;
+  --text: #e9eff9;
+  --muted: #8b9cb8;
+  --accent: #3ee6c4;
+  --accent-2: #4ea3ff;
+  --ok: #3ee6c4;
+  --warn: #ffb454;
+  --danger: #ff5d6c;
+  --radius: 16px;
+  --shadow: 0 18px 40px -22px rgba(0, 0, 0, .75);
+}
+
+* { box-sizing: border-box; }
+html, body { margin: 0; padding: 0; }
+body {
+  min-height: 100vh;
+  color: var(--text);
+  font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", "Noto Sans SC", system-ui, sans-serif;
+  font-size: 14px;
+  line-height: 1.5;
+  background:
+    radial-gradient(900px 380px at 12% -8%, rgba(62, 230, 196, .13), transparent 62%),
+    radial-gradient(820px 420px at 96% -12%, rgba(78, 163, 255, .14), transparent 62%),
+    var(--bg);
+  background-attachment: fixed;
+}
+
+h1, h2, h3, p { margin: 0; }
+button { font-family: inherit; }
+code { font-family: Consolas, "Cascadia Mono", monospace; }
+
+/* ---------- top bar ---------- */
+.topbar {
+  position: sticky; top: 0; z-index: 30;
+  display: flex; align-items: center; gap: 20px;
+  padding: 14px 26px;
+  background: rgba(10, 14, 21, .82);
+  backdrop-filter: blur(14px);
+  border-bottom: 1px solid rgba(34, 48, 71, .8);
+}
+.brand { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.logo {
+  width: 46px; height: 46px; flex: none;
+  display: grid; place-items: center;
+  border-radius: 13px;
+  font-weight: 800; font-size: 15px; letter-spacing: .5px; color: #05141a;
+  background: linear-gradient(140deg, #3ee6c4, #4ea3ff 85%);
+  box-shadow: 0 8px 22px -8px rgba(62, 230, 196, .65);
+}
+.brand-txt h1 { font-size: 16px; font-weight: 700; letter-spacing: .2px; white-space: nowrap; }
+.brand-txt p { font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 44vw; }
+
+.tabs { display: flex; gap: 4px; margin-left: auto; background: rgba(19, 26, 38, .9); border: 1px solid var(--line); padding: 4px; border-radius: 12px; }
+.tabs button {
+  border: 0; background: transparent; color: var(--muted);
+  padding: 8px 16px; border-radius: 9px; font-size: 13.5px; font-weight: 600; cursor: pointer;
+  transition: color .15s, background .15s;
+  white-space: nowrap;
+}
+.tabs button:hover { color: var(--text); }
+.tabs button.active { color: #04141a; background: linear-gradient(135deg, #3ee6c4, #55b6ff); }
+
+.conn {
+  display: inline-flex; align-items: center; gap: 8px;
+  background: rgba(19, 26, 38, .9); border: 1px solid var(--line); color: var(--text);
+  border-radius: 999px; padding: 7px 14px; font-size: 12.5px; cursor: pointer; white-space: nowrap;
+}
+.conn .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--warn); box-shadow: 0 0 0 3px rgba(255, 180, 84, .18); }
+.conn.ok .dot { background: var(--ok); box-shadow: 0 0 0 3px rgba(62, 230, 196, .18); animation: pulse 2.4s infinite; }
+.conn.bad .dot { background: var(--danger); box-shadow: 0 0 0 3px rgba(255, 93, 108, .18); }
+@keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: .45; } }
+
+/* ---------- layout ---------- */
+main { max-width: 1500px; margin: 0 auto; padding: 22px 26px 60px; }
+.tab-page { display: none; }
+.tab-page.active { display: grid; grid-template-columns: minmax(0, 1fr) 372px; gap: 20px; align-items: start; }
+#tab-settings.active { display: block; }
+
+.col-main { display: flex; flex-direction: column; gap: 20px; min-width: 0; }
+.col-side { display: flex; flex-direction: column; gap: 20px; min-width: 0; }
+
+.card {
+  background: linear-gradient(180deg, #141c29 0%, #111824 100%);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: 20px 22px;
+  box-shadow: var(--shadow);
+}
+.card h2 { font-size: 15px; font-weight: 700; letter-spacing: .3px; margin-bottom: 12px; }
+.card-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 14px; margin-bottom: 14px; }
+.card-head h2 { margin-bottom: 4px; }
+.sub { color: var(--muted); font-size: 12.5px; }
+.muted { color: var(--muted); }
+.hint { color: var(--muted); font-size: 12px; line-height: 1.55; }
+.hidden { display: none !important; }
+.row { display: flex; align-items: center; }
+.row.gap { gap: 8px; }
+.wrap { flex-wrap: wrap; }
+
+/* ---------- buttons ---------- */
+.btn {
+  appearance: none; border: 1px solid var(--line-2); background: #1a2537; color: var(--text);
+  padding: 9px 16px; border-radius: 10px; font-size: 13px; font-weight: 600; cursor: pointer;
+  transition: transform .1s, border-color .15s, background .15s, opacity .15s;
+  white-space: nowrap;
+}
+.btn:hover:not(:disabled) { border-color: #3b5277; background: #1f2c42; }
+.btn:active:not(:disabled) { transform: translateY(1px); }
+.btn:disabled { opacity: .42; cursor: not-allowed; }
+.btn.primary { border: 0; color: #04151b; background: linear-gradient(135deg, #3ee6c4, #55b6ff); box-shadow: 0 8px 22px -12px rgba(62, 230, 196, .8); }
+.btn.primary:hover:not(:disabled) { background: linear-gradient(135deg, #56efd0, #6bc1ff); }
+.btn.ghost { background: transparent; }
+.btn.danger { background: rgba(255, 93, 108, .1); border-color: rgba(255, 93, 108, .45); color: #ff8d97; }
+.btn.danger:hover:not(:disabled) { background: rgba(255, 93, 108, .18); border-color: rgba(255, 93, 108, .7); }
+.btn.small { padding: 6px 11px; font-size: 12px; border-radius: 8px; }
+.file-btn { display: inline-flex; align-items: center; }
+
+/* ---------- keyboard board ---------- */
+.board-card { padding-bottom: 16px; }
+.board {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 16.25 / 6.25;
+  margin: 4px 0 10px;
+  padding: 0;
+}
+.key { position: absolute; padding: 2.5px; }
+.cap {
+  position: relative; width: 100%; height: 100%; overflow: hidden;
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  border-radius: 7px;
+  background: #1b2534;
+  border: 1px solid #2b3b55;
+  color: var(--text);
+  font-size: clamp(8px, 1vw, 13px);
+  user-select: none;
+  transition: transform .08s ease, box-shadow .12s ease, border-color .12s ease, background .15s;
+}
+#boardAct .cap { cursor: pointer; }
+#boardAct .cap:hover { transform: translateY(-1.5px); border-color: #4b6890; z-index: 3; }
+.cap .lbl { font-weight: 650; line-height: 1.05; letter-spacing: .1px; white-space: nowrap; }
+.cap .lbl.small { font-size: .86em; }
+.cap .badge {
+  position: absolute; top: 2px; right: 4px;
+  font-size: .72em; font-weight: 700; font-variant-numeric: tabular-nums;
+  color: rgba(255, 255, 255, .96); text-shadow: 0 1px 2px rgba(0, 0, 0, .5);
+}
+.cap .rtmark {
+  position: absolute; left: 3px; bottom: 3px;
+  font-size: .64em; font-weight: 800; letter-spacing: .04em; line-height: 1.3;
+  padding: 0 3px; border-radius: 3px;
+  color: #052019; background: var(--accent);
+}
+.cap .seldot { position: absolute; left: 4px; top: 4px; width: 6px; height: 6px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 6px var(--accent); }
+.cap.selected {
+  outline: 2px solid var(--accent); outline-offset: -2px; z-index: 2;
+  box-shadow: 0 0 0 1px rgba(62, 230, 196, .28), 0 0 16px rgba(62, 230, 196, .32);
+}
+.cap.selected::after { content: ""; position: absolute; inset: 0; background: rgba(62, 230, 196, .09); pointer-events: none; }
+
+/* travel test */
+#boardTravel .cap { cursor: default; }
+.cap .fill {
+  position: absolute; left: 0; right: 0; bottom: 0; height: 0%;
+  background: linear-gradient(180deg, rgba(78, 163, 255, .75), rgba(62, 230, 196, .55));
+  opacity: .9; transition: height .045s linear;
+}
+.cap .tval { position: relative; z-index: 1; font-weight: 700; font-size: .82em; font-variant-numeric: tabular-nums; text-shadow: 0 1px 3px rgba(0, 0, 0, .7); opacity: 0; transition: opacity .1s; }
+.cap.has-travel .tval { opacity: 1; }
+.cap.has-travel .lbl { opacity: .55; }
+
+.legend { display: flex; flex-wrap: wrap; gap: 6px 18px; align-items: center; color: var(--muted); font-size: 12px; padding-top: 2px; }
+.legend .sw { display: inline-block; width: 12px; height: 12px; border-radius: 4px; margin-right: 6px; vertical-align: -2px; }
+.legend .rt-sw { background: var(--accent); color: #052019; font-style: normal; font-size: 8px; font-weight: 800; text-align: center; line-height: 12px; }
+.legend .sel-sw { border: 2px solid var(--accent); background: rgba(62, 230, 196, .12); }
+
+/* ---------- side panel controls ---------- */
+.panel-card h2 { margin-bottom: 10px; }
+.selchips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 16px; min-height: 28px; }
+.chip { font-size: 12px; font-weight: 600; padding: 3px 9px; border-radius: 999px; background: rgba(62, 230, 196, .13); color: var(--accent); border: 1px solid rgba(62, 230, 196, .3); }
+.chip.more { background: #1c2739; color: var(--muted); border-color: var(--line); }
+
+.field { margin-bottom: 14px; }
+.field:last-child { margin-bottom: 0; }
+.field-head { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 7px; }
+.field-head label, .field label { font-size: 13px; font-weight: 600; color: var(--text); }
+.field output { font-size: 13px; font-weight: 700; color: var(--accent); font-variant-numeric: tabular-nums; }
+.range-scale { display: flex; justify-content: space-between; font-size: 11px; color: var(--muted); margin-top: 4px; }
+
+input[type="range"] {
+  -webkit-appearance: none; appearance: none; width: 100%; height: 6px; border-radius: 99px; outline: none;
+  background: linear-gradient(90deg, #3ee6c4 0%, #4ea3ff 100%);
+  cursor: pointer; margin: 6px 0;
+}
+input[type="range"]::-webkit-slider-thumb {
+  -webkit-appearance: none; width: 18px; height: 18px; border-radius: 50%;
+  background: #f4f9ff; border: 3px solid #3ee6c4; box-shadow: 0 2px 8px rgba(0, 0, 0, .55); cursor: pointer;
+}
+input[type="range"]::-moz-range-thumb { width: 14px; height: 14px; border-radius: 50%; background: #f4f9ff; border: 3px solid #3ee6c4; }
+
+.switch-row { display: flex; align-items: center; justify-content: space-between; gap: 14px; }
+.switch-row > div { min-width: 0; }
+.switch-row label { display: block; margin-bottom: 2px; }
+.switch-row .hint { margin: 0; }
+
+input.switch {
+  appearance: none; -webkit-appearance: none; flex: none; width: 44px; height: 24px; border-radius: 99px;
+  background: #253349; position: relative; cursor: pointer; transition: background .18s; margin: 0; border: 0;
+}
+input.switch::after {
+  content: ""; position: absolute; top: 3px; left: 3px; width: 18px; height: 18px; border-radius: 50%;
+  background: #8fa2bd; transition: left .18s, background .18s;
+}
+input.switch:checked { background: rgba(62, 230, 196, .32); }
+input.switch:checked::after { left: 23px; background: var(--accent); }
+
+.subbox { margin: 2px 0 14px; padding: 12px 12px 2px; border-radius: 12px; background: rgba(9, 13, 20, .55); border: 1px solid var(--line); }
+.subbox .field { margin-bottom: 10px; }
+.subbox .hint { margin: 0 0 10px; }
+.apply-row { display: grid; grid-template-columns: 1.2fr 1fr; gap: 8px; margin: 16px 0 10px; }
+
+/* presets */
+.presets { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 10px; }
+.preset {
+  text-align: left; cursor: pointer; color: var(--text);
+  background: #121a27; border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px;
+  transition: border-color .15s, transform .1s, background .15s;
+  display: flex; flex-direction: column; gap: 3px;
+}
+.preset:hover { border-color: rgba(62, 230, 196, .55); background: #16202f; transform: translateY(-1px); }
+.preset b { font-size: 13.5px; }
+.preset span { font-size: 12px; color: var(--muted); }
+.preset em { font-style: normal; font-size: 11px; color: var(--accent); font-weight: 700; letter-spacing: .02em; }
+
+/* travel list */
+.travel-list { display: flex; flex-direction: column; gap: 8px; }
+.travel-item { display: grid; grid-template-columns: 64px 1fr 54px; align-items: center; gap: 10px; font-size: 13px; }
+.travel-item .k { font-weight: 700; }
+.travel-item .track { height: 8px; border-radius: 99px; background: #1c2739; overflow: hidden; }
+.travel-item .track i { display: block; height: 100%; border-radius: 99px; background: linear-gradient(90deg, #4ea3ff, #3ee6c4); }
+.travel-item .v { text-align: right; font-variant-numeric: tabular-nums; font-weight: 700; color: var(--accent); }
+
+/* lighting */
+.fx-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(128px, 1fr)); gap: 10px; }
+.fx {
+  display: flex; flex-direction: column; gap: 3px; text-align: left; cursor: pointer;
+  background: #121a27; border: 1px solid var(--line); border-radius: 12px; padding: 11px 13px; color: var(--text);
+  transition: border-color .15s, background .15s, box-shadow .15s;
+}
+.fx:hover { border-color: #3d5579; }
+.fx .id { font-size: 11px; font-weight: 700; letter-spacing: .06em; color: var(--muted); font-family: Consolas, monospace; }
+.fx .nm { font-size: 13.5px; font-weight: 650; }
+.fx .ds { font-size: 11px; color: var(--muted); }
+.fx.active { border-color: var(--accent); background: linear-gradient(160deg, rgba(62, 230, 196, .15), rgba(78, 163, 255, .07)); box-shadow: 0 0 0 1px rgba(62, 230, 196, .22); }
+.fx.active .id { color: var(--accent); }
+.color-row { display: flex; align-items: center; gap: 10px; }
+.color-row label { flex: 1; }
+input[type="color"] { width: 42px; height: 30px; padding: 0; border: 1px solid var(--line-2); border-radius: 8px; background: #0e141e; cursor: pointer; }
+.color-row code { font-size: 12px; color: var(--muted); width: 68px; text-align: right; }
+.rawbox { margin-top: 14px; border-top: 1px dashed var(--line); padding-top: 10px; }
+.rawbox summary { cursor: pointer; color: var(--muted); font-size: 12.5px; outline: none; }
+.rawbox code { display: block; margin-top: 8px; font-size: 12px; color: #9fb4d4; word-break: break-all; line-height: 1.6; }
+.rawbox .hint { margin: 6px 0; }
+
+/* settings */
+.grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(330px, 1fr)); gap: 20px; align-items: start; }
+select, input[type="number"] {
+  background: #0f1622; color: var(--text); border: 1px solid var(--line-2); border-radius: 9px;
+  padding: 8px 10px; font-size: 13px; font-family: inherit; outline: none;
+}
+select:focus, input[type="number"]:focus { border-color: var(--accent); }
+.field-inline { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 12px; align-items: end; }
+.field-inline > div { display: flex; flex-direction: column; gap: 6px; }
+.field-inline label { font-size: 12.5px; color: var(--muted); }
+.field-inline input, .field-inline select { width: 100%; }
+.calib-block .row { margin-bottom: 10px; }
+.progress { height: 8px; border-radius: 99px; background: #1c2739; overflow: hidden; margin: 8px 0 10px; }
+.progress .bar { height: 100%; width: 0%; border-radius: 99px; background: linear-gradient(90deg, #3ee6c4, #55b6ff); transition: width .2s; }
+.calib-grid { display: grid; grid-template-columns: repeat(22, 1fr); gap: 3px; margin-top: 10px; max-width: 380px; }
+.calib-grid i { display: block; aspect-ratio: 1; border-radius: 3px; background: #1a2333; }
+.calib-grid i.ok { background: var(--accent); box-shadow: 0 0 5px rgba(62, 230, 196, .55); }
+.calib-grid i.wait { background: #3a4a66; }
+.calib-grid i.none { background: #121824; opacity: .45; }
+
+.info-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.info-table td { padding: 7px 0; border-bottom: 1px dashed rgba(34, 48, 71, .85); vertical-align: top; word-break: break-all; }
+.info-table td:first-child { color: var(--muted); width: 104px; white-space: nowrap; }
+.info-table tr:last-child td { border-bottom: 0; }
+
+.log-card { margin-top: 20px; }
+#logBox {
+  margin: 0; max-height: 190px; overflow: auto; white-space: pre-wrap; word-break: break-word;
+  font-size: 12px; line-height: 1.7; color: #93a7c6; background: #0b111a; border: 1px solid var(--line);
+  border-radius: 10px; padding: 12px 14px;
+}
+
+/* toast */
+.toast {
+  position: fixed; left: 50%; bottom: 30px; transform: translate(-50%, 16px);
+  background: #1a2537; border: 1px solid var(--line-2); color: var(--text);
+  padding: 11px 18px; border-radius: 12px; box-shadow: 0 16px 40px -12px rgba(0, 0, 0, .8);
+  font-size: 13px; font-weight: 600; opacity: 0; pointer-events: none; transition: opacity .2s, transform .2s; z-index: 100;
+  max-width: 80vw;
+}
+.toast.show { opacity: 1; transform: translate(-50%, 0); }
+.toast.ok { border-color: rgba(62, 230, 196, .6); }
+.toast.err { border-color: rgba(255, 93, 108, .7); color: #ffb3b9; }
+
+/* disconnected overlay */
+body.offline .board, body.offline .col-side .panel-card .field, body.offline .presets { opacity: .38; pointer-events: none; filter: saturate(.4); }
+
+@media (max-width: 1150px) {
+  .tab-page.active { grid-template-columns: 1fr; }
+  .topbar { flex-wrap: wrap; gap: 10px 14px; }
+  .tabs { margin-left: 0; order: 3; width: 100%; overflow-x: auto; }
+}
+
+.portable-badge {
+  display: inline-block; margin-left: 8px; vertical-align: 2px;
+  font-size: 11px; font-weight: 700; letter-spacing: .02em;
+  color: #052019; background: linear-gradient(135deg, #3ee6c4, #55b6ff);
+  border-radius: 999px; padding: 2px 8px;
+}
+#portable-hint {
+  display: none; margin: 14px 26px 0; padding: 11px 16px; border-radius: 12px;
+  background: rgba(78, 163, 255, .1); border: 1px solid rgba(78, 163, 255, .4);
+  color: #cfe4ff; font-size: 13px; line-height: 1.6;
+}
+body.offline #portable-hint { display: block; }
+#portable-hint b { color: #fff; }
+
+</style>
+</head>
+<body>
+<header class="topbar">
+  <div class="brand">
+    <div class="logo">LZ75</div>
+    <div class="brand-txt">
+      <h1>自由者 LZ75 磁轴键盘驱动<span class="portable-badge">便携版 · 离线</span></h1>
+      <p id="devline">正在连接键盘…</p>
+    </div>
+  </div>
+  <nav class="tabs" id="tabs">
+    <button data-tab="act" class="active">触发设置</button>
+    <button data-tab="travel">行程测试</button>
+    <button data-tab="light">灯光</button>
+    <button data-tab="settings">校准与设置</button>
+  </nav>
+  <button class="conn" id="connPill" title="点击重新连接"><span class="dot"></span><span id="connText">连接中…</span></button>
+</header>
+
+<main>
+  <div id="portable-hint"><b>便携版（单文件离线驱动）</b>：所有逻辑都在本页面内通过 WebHID 直接与键盘通信，不需要 Python 或联网。请用桌面版 <b>Chrome / Edge</b> 打开，然后点击右上角的 <b>「连接键盘」</b>，在浏览器弹窗里选中 <b>LZ75（usage 0xFF1B）</b> 并允许访问。</div>
+  <!-- ============ 触发设置 ============ -->
+  <section class="tab-page active" id="tab-act">
+    <div class="col-main">
+      <div class="card board-card">
+        <div class="card-head">
+          <div>
+            <h2>按键触发行程</h2>
+            <p class="sub">点击键帽可多选（再点一次取消）。拖动右侧滑杆后点击“应用到选中按键”。</p>
+          </div>
+          <div class="row gap">
+            <button class="btn ghost" id="btnSelectAll">全选</button>
+            <button class="btn ghost" id="btnSelectNone">清空</button>
+          </div>
+        </div>
+        <div id="boardAct" class="board"></div>
+        <div class="legend">
+          <span><i class="sw" style="background:hsl(8 70% 52%)"></i>浅行程 易触发</span>
+          <span><i class="sw" style="background:hsl(110 60% 45%)"></i></span>
+          <span><i class="sw" style="background:hsl(205 70% 52%)"></i>深行程 防误触</span>
+          <span><i class="sw rt-sw">RT</i>开启快速触发</span>
+          <span><i class="sw sel-sw"></i>已选中</span>
+        </div>
+      </div>
+      <div class="card">
+        <div class="card-head">
+          <div>
+            <h2>快捷预设</h2>
+            <p class="sub">先选好按键再点预设；未选中任何按键时，预设会应用到全部 82 键。</p>
+          </div>
+        </div>
+        <div class="presets" id="presets"></div>
+      </div>
+    </div>
+
+    <aside class="col-side">
+      <div class="card panel-card" id="actPanel">
+        <h2>选中按键</h2>
+        <div class="selchips" id="selChips"><span class="muted">未选中任何按键</span></div>
+
+        <div class="field">
+          <div class="field-head"><label for="apRange">触发行程</label><output id="apOut">1.8 mm</output></div>
+          <input type="range" id="apRange" min="1" max="37" step="1" value="18">
+          <div class="range-scale"><span>0.1</span><span id="apMax">3.7 mm</span></div>
+        </div>
+
+        <div class="field switch-row">
+          <div>
+            <label for="rtChk">快速触发 RT</label>
+            <p class="hint">按键未完全抬起，只要回弹超过灵敏度就立刻复位并允许再次触发</p>
+          </div>
+          <input type="checkbox" id="rtChk" class="switch">
+        </div>
+
+        <div id="rtBox" class="subbox hidden">
+          <div class="field">
+            <div class="field-head"><label for="rtpRange">RT 按下灵敏度</label><output id="rtpOut">0.5 mm</output></div>
+            <input type="range" id="rtpRange" min="1" max="20" step="1" value="5">
+          </div>
+          <div class="field">
+            <div class="field-head"><label for="rtrRange">RT 抬起灵敏度</label><output id="rtrOut">0.5 mm</output></div>
+            <input type="range" id="rtrRange" min="1" max="20" step="1" value="5">
+          </div>
+          <p class="hint">固件按“回弹距离 &gt; 设定值”判定，实际动作距离约为设定值 + 0.1 mm。</p>
+        </div>
+
+        <div class="field switch-row">
+          <div>
+            <label for="advChk">高级：独立复位点</label>
+            <p class="hint" id="advHint">RT 关闭时：抬起使用单独的复位行程</p>
+          </div>
+          <input type="checkbox" id="advChk" class="switch">
+        </div>
+
+        <div id="relBox" class="subbox hidden">
+          <div class="field">
+            <div class="field-head"><label for="relRange" id="relLabel">复位行程</label><output id="relOut">1.8 mm</output></div>
+            <input type="range" id="relRange" min="1" max="37" step="1" value="18">
+          </div>
+        </div>
+
+        <div class="apply-row">
+          <button class="btn primary" id="btnApplySel" disabled>应用到选中</button>
+          <button class="btn" id="btnApplyAll">应用到全部</button>
+        </div>
+        <p class="hint">写入直接保存到键盘板载存储，断电后仍然生效。</p>
+      </div>
+    </aside>
+  </section>
+
+  <!-- ============ 行程测试 ============ -->
+  <section class="tab-page" id="tab-travel">
+    <div class="col-main">
+      <div class="card board-card">
+        <div class="card-head">
+          <div>
+            <h2>实时行程</h2>
+            <p class="sub">开启监听后按下任意键，实时显示每个键的下压深度（0.1 mm 分辨率）。离开本页会自动停止监听。</p>
+          </div>
+          <div class="row gap">
+            <button class="btn primary" id="btnMon">开始监听</button>
+          </div>
+        </div>
+        <div id="boardTravel" class="board"></div>
+        <div class="legend">
+          <span><i class="sw" style="background:hsl(200 70% 55%)"></i>轻按</span>
+          <span><i class="sw" style="background:hsl(100 65% 48%)"></i></span>
+          <span><i class="sw" style="background:hsl(40 85% 52%)"></i></span>
+          <span><i class="sw" style="background:hsl(4 80% 55%)"></i>触底</span>
+        </div>
+      </div>
+    </div>
+    <aside class="col-side">
+      <div class="card panel-card">
+        <h2>当前按下的键</h2>
+        <div id="travelList" class="travel-list"><span class="muted">暂无</span></div>
+        <h2 style="margin-top:20px">读数说明</h2>
+        <p class="hint">每个键的行程上限为 <b id="travelMax">3.7</b> mm。按键未完全抬起时只要回弹超过 RT 灵敏度就会重新就绪；配合“触发设置”页的 RT 选项即可体验急停手感。</p>
+      </div>
+    </aside>
+  </section>
+
+  <!-- ============ 灯光 ============ -->
+  <section class="tab-page" id="tab-light">
+    <div class="col-main">
+      <div class="card">
+        <div class="card-head">
+          <div>
+            <h2>灯效模式</h2>
+            <p class="sub">选择模式后在右侧调整亮度/速度/颜色，再点击“应用灯光”。</p>
+          </div>
+          <div class="row gap">
+            <button class="btn ghost" id="btnLightTour">自动巡览</button>
+            <button class="btn ghost" id="btnLightReload">重新读取</button>
+            <button class="btn primary" id="btnLightApply">应用灯光</button>
+          </div>
+        </div>
+        <div class="fx-grid" id="fxGrid"></div>
+      </div>
+    </div>
+    <aside class="col-side">
+      <div class="card panel-card">
+        <h2>灯光参数</h2>
+        <div class="field">
+          <div class="field-head"><label for="ltBright">亮度</label><output id="ltBrightOut">4</output></div>
+          <input type="range" id="ltBright" min="0" max="4" step="1" value="4">
+        </div>
+        <div class="field">
+          <div class="field-head"><label for="ltSpeed">速度</label><output id="ltSpeedOut">4</output></div>
+          <input type="range" id="ltSpeed" min="0" max="4" step="1" value="4">
+        </div>
+        <div class="field color-row">
+          <label for="ltColorA">颜色</label>
+          <input type="color" id="ltColorA" value="#ff0000">
+          <code id="ltColorAHex">#FF0000</code>
+        </div>
+        <div class="field">
+          <div class="field-head"><label for="ltDir">方向 / 变形</label><output id="ltDirOut">0</output></div>
+          <input type="range" id="ltDir" min="0" max="7" step="1" value="0">
+        </div>
+        <div class="field switch-row">
+          <div><label for="ltFull">全彩（循环变色）</label><p class="hint">开启后固件会在多种颜色间循环/渐变（忽略固定颜色）；单色效果请关闭</p></div>
+          <input type="checkbox" id="ltFull" class="switch">
+        </div>
+        <details class="rawbox">
+          <summary>原始数据（12 字节）</summary>
+          <code id="lightRaw"></code>
+        </details>
+      </div>
+    </aside>
+  </section>
+
+  <!-- ============ 校准与设置 ============ -->
+  <section class="tab-page" id="tab-settings">
+    <div class="grid2">
+      <div class="card">
+        <h2>性能</h2>
+        <div class="field">
+          <div class="field-head"><label for="setPolling">回报率</label></div>
+          <select id="setPolling">
+            <option value="1">1000 Hz</option>
+            <option value="2">2000 Hz</option>
+            <option value="4">4000 Hz</option>
+            <option value="8">8000 Hz</option>
+          </select>
+        </div>
+        <div class="field">
+          <div class="field-head"><label for="setDebounce">去抖（防连击/抗噪）</label><output id="setDebounceOut">3</output></div>
+          <input type="range" id="setDebounce" min="0" max="6" step="1" value="3">
+          <p class="hint">数值越大越稳但响应略慢；0 最快，出厂默认 3。改动立即生效并保存。</p>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>电源 / 休眠</h2>
+        <div class="field-inline">
+          <div><label for="setLightOff">背光关闭（秒）</label><input type="number" id="setLightOff" min="0" max="255" value="60"></div>
+          <div><label for="setSleep">键盘休眠（秒）</label><input type="number" id="setSleep" min="0" max="65535" value="1800"></div>
+        </div>
+        <button class="btn primary" id="btnSleepApply">保存休眠设置</button>
+        <p class="hint">0 表示不关闭/不休眠（固件会把 0 回读成默认值）。出厂默认 60 / 1800。</p>
+      </div>
+
+      <div class="card">
+        <h2>霍尔传感器校准</h2>
+        <p class="hint">更换轴体、感觉触发行程偏移或出现松手不断触时，建议校准。校准学习的是每个键的静止基线，<b>校准时不要按住按键</b>。</p>
+        <div class="calib-block">
+          <div class="row gap wrap">
+            <button class="btn" id="btnCalAll">全键校准</button>
+            <button class="btn ghost" id="btnCalAbort" disabled>中止</button>
+          </div>
+          <div class="progress hidden" id="calibProgress"><div class="bar" id="calibBar"></div></div>
+          <p class="hint" id="calibText">尚未开始。全键校准开始后，请按提示把每个键依次按到底再松开。</p>
+          <div id="calibGrid" class="calib-grid"></div>
+        </div>
+        <details class="rawbox">
+          <summary>单键校准</summary>
+          <p class="hint">选择要单键重新学习静止基线的按键（只把该键的静止值清零重新学习）。</p>
+          <div class="field-inline">
+            <select id="calKeySel"></select>
+            <button class="btn" id="btnCalKey">校准该键</button>
+          </div>
+        </details>
+      </div>
+
+      <div class="card">
+        <h2>备份与恢复</h2>
+        <p class="hint">备份包含：82 键触发参数、灯光设置、回报率、去抖、休眠时间。键位映射/宏不在备份范围内。</p>
+        <div class="row gap wrap">
+          <button class="btn primary" id="btnBackup">导出备份 JSON</button>
+          <label class="btn ghost file-btn">导入并恢复<input type="file" id="fileRestore" accept=".json,application/json" hidden></label>
+        </div>
+        <p class="hint" id="restoreHint"></p>
+      </div>
+
+      <div class="card">
+        <h2>恢复出厂触发参数</h2>
+        <p class="hint">把全部按键改回 1.8 mm、关闭 RT，并清除静止基线（自动重新学习）。此操作不可撤销，建议先导出备份。</p>
+        <button class="btn danger" id="btnResetKeys">全部键恢复默认行程</button>
+      </div>
+
+      <div class="card">
+        <h2>设备信息</h2>
+        <table class="info-table" id="infoTable"></table>
+      </div>
+    </div>
+    <div class="card log-card">
+      <h2>操作日志</h2>
+      <pre id="logBox"></pre>
+    </div>
+  </section>
+</main>
+
+<div id="toast" class="toast"></div>
+<script>
+window.LZ75_PORTABLE = true;
+window.LZ75_APP = {"name": "LZ75 驱动", "version": "0.2.0"};
+window.LZ75_LAYOUT = {"name":"LZ75","keys":82,"width":16.25,"height":6.25,"matrix":[6,22],"keys_def":[{"id":"Esc","label":"Esc","usage":41,"row":0,"col":0,"x":0.0,"y":0.0,"w":1.0,"h":1.0},{"id":"F1","label":"F1","usage":58,"row":0,"col":2,"x":1.25,"y":0.0,"w":1.0,"h":1.0},{"id":"F2","label":"F2","usage":59,"row":0,"col":3,"x":2.25,"y":0.0,"w":1.0,"h":1.0},{"id":"F3","label":"F3","usage":60,"row":0,"col":4,"x":3.25,"y":0.0,"w":1.0,"h":1.0},{"id":"F4","label":"F4","usage":61,"row":0,"col":5,"x":4.25,"y":0.0,"w":1.0,"h":1.0},{"id":"F5","label":"F5","usage":62,"row":0,"col":7,"x":5.75,"y":0.0,"w":1.0,"h":1.0},{"id":"F6","label":"F6","usage":63,"row":0,"col":8,"x":6.75,"y":0.0,"w":1.0,"h":1.0},{"id":"F7","label":"F7","usage":64,"row":0,"col":9,"x":7.75,"y":0.0,"w":1.0,"h":1.0},{"id":"F8","label":"F8","usage":65,"row":0,"col":10,"x":8.75,"y":0.0,"w":1.0,"h":1.0},{"id":"F9","label":"F9","usage":66,"row":0,"col":11,"x":9.75,"y":0.0,"w":1.0,"h":1.0},{"id":"F10","label":"F10","usage":67,"row":0,"col":12,"x":10.75,"y":0.0,"w":1.0,"h":1.0},{"id":"F11","label":"F11","usage":68,"row":0,"col":13,"x":11.75,"y":0.0,"w":1.0,"h":1.0},{"id":"F12","label":"F12","usage":69,"row":0,"col":14,"x":12.75,"y":0.0,"w":1.0,"h":1.0},{"id":"Del","label":"Del","usage":76,"row":0,"col":15,"x":15.25,"y":0.0,"w":1.0,"h":1.0},{"id":"Grave","label":"` ~","usage":53,"row":1,"col":0,"x":0.0,"y":1.25,"w":1.0,"h":1.0},{"id":"1","label":"1","usage":30,"row":1,"col":1,"x":1.0,"y":1.25,"w":1.0,"h":1.0},{"id":"2","label":"2","usage":31,"row":1,"col":2,"x":2.0,"y":1.25,"w":1.0,"h":1.0},{"id":"3","label":"3","usage":32,"row":1,"col":3,"x":3.0,"y":1.25,"w":1.0,"h":1.0},{"id":"4","label":"4","usage":33,"row":1,"col":4,"x":4.0,"y":1.25,"w":1.0,"h":1.0},{"id":"5","label":"5","usage":34,"row":1,"col":5,"x":5.0,"y":1.25,"w":1.0,"h":1.0},{"id":"6","label":"6","usage":35,"row":1,"col":6,"x":6.0,"y":1.25,"w":1.0,"h":1.0},{"id":"7","label":"7","usage":36,"row":1,"col":7,"x":7.0,"y":1.25,"w":1.0,"h":1.0},{"id":"8","label":"8","usage":37,"row":1,"col":8,"x":8.0,"y":1.25,"w":1.0,"h":1.0},{"id":"9","label":"9","usage":38,"row":1,"col":9,"x":9.0,"y":1.25,"w":1.0,"h":1.0},{"id":"0","label":"0","usage":39,"row":1,"col":10,"x":10.0,"y":1.25,"w":1.0,"h":1.0},{"id":"Minus","label":"- _","usage":45,"row":1,"col":11,"x":11.0,"y":1.25,"w":1.0,"h":1.0},{"id":"Equal","label":"= +","usage":46,"row":1,"col":12,"x":12.0,"y":1.25,"w":1.0,"h":1.0},{"id":"Bksp","label":"Back","usage":42,"row":1,"col":14,"x":13.0,"y":1.25,"w":2.0,"h":1.0},{"id":"Home","label":"Home","usage":74,"row":1,"col":15,"x":15.25,"y":1.25,"w":1.0,"h":1.0},{"id":"Tab","label":"Tab","usage":43,"row":2,"col":0,"x":0.0,"y":2.25,"w":1.5,"h":1.0},{"id":"Q","label":"Q","usage":20,"row":2,"col":1,"x":1.5,"y":2.25,"w":1.0,"h":1.0},{"id":"W","label":"W","usage":26,"row":2,"col":2,"x":2.5,"y":2.25,"w":1.0,"h":1.0},{"id":"E","label":"E","usage":8,"row":2,"col":3,"x":3.5,"y":2.25,"w":1.0,"h":1.0},{"id":"R","label":"R","usage":21,"row":2,"col":4,"x":4.5,"y":2.25,"w":1.0,"h":1.0},{"id":"T","label":"T","usage":23,"row":2,"col":5,"x":5.5,"y":2.25,"w":1.0,"h":1.0},{"id":"Y","label":"Y","usage":28,"row":2,"col":6,"x":6.5,"y":2.25,"w":1.0,"h":1.0},{"id":"U","label":"U","usage":24,"row":2,"col":7,"x":7.5,"y":2.25,"w":1.0,"h":1.0},{"id":"I","label":"I","usage":12,"row":2,"col":8,"x":8.5,"y":2.25,"w":1.0,"h":1.0},{"id":"O","label":"O","usage":18,"row":2,"col":9,"x":9.5,"y":2.25,"w":1.0,"h":1.0},{"id":"P","label":"P","usage":19,"row":2,"col":10,"x":10.5,"y":2.25,"w":1.0,"h":1.0},{"id":"LBracket","label":"[ {","usage":47,"row":2,"col":11,"x":11.5,"y":2.25,"w":1.0,"h":1.0},{"id":"RBracket","label":"] }","usage":48,"row":2,"col":12,"x":12.5,"y":2.25,"w":1.0,"h":1.0},{"id":"Backslash","label":"\\ |","usage":49,"row":2,"col":14,"x":13.5,"y":2.25,"w":1.5,"h":1.0},{"id":"PgUp","label":"PgUp","usage":75,"row":2,"col":15,"x":15.25,"y":2.25,"w":1.0,"h":1.0},{"id":"Caps","label":"Caps","usage":57,"row":3,"col":0,"x":0.0,"y":3.25,"w":1.75,"h":1.0},{"id":"A","label":"A","usage":4,"row":3,"col":2,"x":1.75,"y":3.25,"w":1.0,"h":1.0},{"id":"S","label":"S","usage":22,"row":3,"col":3,"x":2.75,"y":3.25,"w":1.0,"h":1.0},{"id":"D","label":"D","usage":7,"row":3,"col":4,"x":3.75,"y":3.25,"w":1.0,"h":1.0},{"id":"F","label":"F","usage":9,"row":3,"col":5,"x":4.75,"y":3.25,"w":1.0,"h":1.0},{"id":"G","label":"G","usage":10,"row":3,"col":6,"x":5.75,"y":3.25,"w":1.0,"h":1.0},{"id":"H","label":"H","usage":11,"row":3,"col":7,"x":6.75,"y":3.25,"w":1.0,"h":1.0},{"id":"J","label":"J","usage":13,"row":3,"col":8,"x":7.75,"y":3.25,"w":1.0,"h":1.0},{"id":"K","label":"K","usage":14,"row":3,"col":9,"x":8.75,"y":3.25,"w":1.0,"h":1.0},{"id":"L","label":"L","usage":15,"row":3,"col":10,"x":9.75,"y":3.25,"w":1.0,"h":1.0},{"id":"Semicolon","label":"; :","usage":51,"row":3,"col":11,"x":10.75,"y":3.25,"w":1.0,"h":1.0},{"id":"Quote","label":"' \"","usage":52,"row":3,"col":12,"x":11.75,"y":3.25,"w":1.0,"h":1.0},{"id":"Enter","label":"Enter","usage":40,"row":3,"col":14,"x":12.75,"y":3.25,"w":2.25,"h":1.0},{"id":"PgDn","label":"PgDn","usage":78,"row":3,"col":15,"x":15.25,"y":3.25,"w":1.0,"h":1.0},{"id":"LShift","label":"Shift","usage":225,"row":4,"col":0,"x":0.0,"y":4.25,"w":2.25,"h":1.0},{"id":"Z","label":"Z","usage":29,"row":4,"col":2,"x":2.25,"y":4.25,"w":1.0,"h":1.0},{"id":"X","label":"X","usage":27,"row":4,"col":3,"x":3.25,"y":4.25,"w":1.0,"h":1.0},{"id":"C","label":"C","usage":6,"row":4,"col":4,"x":4.25,"y":4.25,"w":1.0,"h":1.0},{"id":"V","label":"V","usage":25,"row":4,"col":5,"x":5.25,"y":4.25,"w":1.0,"h":1.0},{"id":"B","label":"B","usage":5,"row":4,"col":6,"x":6.25,"y":4.25,"w":1.0,"h":1.0},{"id":"N","label":"N","usage":17,"row":4,"col":7,"x":7.25,"y":4.25,"w":1.0,"h":1.0},{"id":"M","label":"M","usage":16,"row":4,"col":8,"x":8.25,"y":4.25,"w":1.0,"h":1.0},{"id":"Comma","label":", <","usage":54,"row":4,"col":9,"x":9.25,"y":4.25,"w":1.0,"h":1.0},{"id":"Period","label":". >","usage":55,"row":4,"col":10,"x":10.25,"y":4.25,"w":1.0,"h":1.0},{"id":"Slash","label":"/ ?","usage":56,"row":4,"col":11,"x":11.25,"y":4.25,"w":1.0,"h":1.0},{"id":"RShift","label":"Shift","usage":229,"row":4,"col":13,"x":12.25,"y":4.25,"w":1.75,"h":1.0},{"id":"Up","label":"▲","usage":82,"row":4,"col":14,"x":14.25,"y":4.25,"w":1.0,"h":1.0},{"id":"End","label":"End","usage":77,"row":4,"col":15,"x":15.25,"y":4.25,"w":1.0,"h":1.0},{"id":"LCtrl","label":"Ctrl","usage":224,"row":5,"col":0,"x":0.0,"y":5.25,"w":1.25,"h":1.0},{"id":"LWin","label":"Win","usage":227,"row":5,"col":1,"x":1.25,"y":5.25,"w":1.25,"h":1.0},{"id":"LAlt","label":"Alt","usage":226,"row":5,"col":2,"x":2.5,"y":5.25,"w":1.25,"h":1.0},{"id":"Space","label":"","usage":44,"row":5,"col":6,"x":3.75,"y":5.25,"w":5.75,"h":1.0},{"id":"RAlt","label":"Alt","usage":230,"row":5,"col":10,"x":9.5,"y":5.25,"w":1.25,"h":1.0},{"id":"Fn","label":"Fn","usage":250,"row":5,"col":11,"x":10.75,"y":5.25,"w":1.25,"h":1.0},{"id":"RCtrl","label":"Ctrl","usage":228,"row":5,"col":12,"x":12.0,"y":5.25,"w":1.25,"h":1.0},{"id":"Left","label":"◄","usage":80,"row":5,"col":13,"x":13.25,"y":5.25,"w":1.0,"h":1.0},{"id":"Down","label":"▼","usage":81,"row":5,"col":14,"x":14.25,"y":5.25,"w":1.0,"h":1.0},{"id":"Right","label":"►","usage":79,"row":5,"col":15,"x":15.25,"y":5.25,"w":1.0,"h":1.0}]};
+</script>
+<script>
+// ---- webhid.js ----
+/* LZ75 便携版：浏览器内 WebHID 设备层（无 Python / 无本地服务）
+ * 对 app.js 暴露 window.LZ75Web.api(path, body)，接口与本地 HTTP API 完全一致。
+ * 协议见 docs/PROTOCOL.md：VID 0416 / PID 7401，vendor collection usagePage 0xFF1B，
+ * Report ID 1，63 字节双向报文。
+ */
+(function () {
+  "use strict";
+
+  const VID = 0x0416, PID = 0x7401, USAGE_PAGE = 0xff1b;
+  const APP = window.LZ75_APP || { name: "LZ75 驱动", version: "0.2.0" };
+  const LAYOUT = window.LZ75_LAYOUT || { keys_def: [] };
+
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const nowMs = () => (window.performance ? performance.now() : Date.now());
+
+  function toBytes(payload) {
+    const body = new Uint8Array(63);
+    const n = Math.min(payload.length, 63);
+    for (let i = 0; i < n; i++) body[i] = payload[i] & 0xff;
+    return body;
+  }
+
+  function bitmapBytes(cells) {
+    const bm = new Uint8Array(22);
+    for (const [r, c] of cells) {
+      if (r < 0 || r > 5 || c < 0 || c > 21) throw new Error("矩阵坐标越界: " + r + "," + c);
+      bm[c] |= 1 << r;
+    }
+    return bm;
+  }
+
+  class Device {
+    constructor() {
+      this.dev = null;
+      this.inbox = [];
+      this.seq = 0;
+      this.hbTimer = null;
+      this._lock = Promise.resolve();
+      this.logs = [];
+      this.info = null;
+      this.travelEvents = [];
+      this.travelState = {};
+      this.travelSeq = 0;
+      this.monitoring = false;
+      this.calib = { active: false, state: null, cells: [], updated: 0 };
+      this.userDisconnected = false;
+      this._onReport = this._onReport.bind(this);
+    }
+
+    log(msg, level = "info") {
+      const d = new Date();
+      const t = [d.getHours(), d.getMinutes(), d.getSeconds()].map((v) => String(v).padStart(2, "0")).join(":");
+      this.logs.push({ t, level, msg: String(msg) });
+      if (this.logs.length > 200) this.logs.splice(0, this.logs.length - 200);
+    }
+
+    get connected() { return !!(this.dev && this.dev.opened); }
+
+    async _granted() {
+      if (!navigator.hid) return null;
+      let list = [];
+      try { list = await navigator.hid.getDevices(); } catch (e) { list = []; }
+      return list.find((d) => d.vendorId === VID && d.productId === PID &&
+        (d.collections || []).some((c) => c.usagePage === USAGE_PAGE)) || null;
+    }
+
+    async connect(allowPrompt) {
+      if (this.connected) return;
+      if (!window.isSecureContext) {
+        throw new Error("当前页面不在安全上下文中，WebHID 不可用：请用 Chrome/Edge 直接打开本 HTML 文件");
+      }
+      if (!navigator.hid) {
+        throw new Error("当前浏览器不支持 WebHID，请用桌面版 Chrome 或 Edge 打开本页面");
+      }
+      let dev = await this._granted();
+      if (!dev) {
+        if (!allowPrompt) throw new Error("键盘尚未授权：请点击右上角「连接键盘」并选择 LZ75（usage page 0xFF1B）");
+        let arr = [];
+        try {
+          arr = await navigator.hid.requestDevice({
+            filters: [{ vendorId: VID, productId: PID, usagePage: USAGE_PAGE }],
+          });
+        } catch (e) {
+          throw new Error("未授权访问键盘：" + (e && e.message ? e.message : e));
+        }
+        dev = (arr || []).find((d) => (d.collections || []).some((c) => c.usagePage === USAGE_PAGE)) || (arr || [])[0];
+        if (!dev) throw new Error("没有选择键盘（请在弹窗里选中 LZ75 / usage 0xFF1B）");
+      }
+      if (!dev.opened) {
+        try { await dev.open(); } catch (e) {
+          throw new Error("无法打开键盘配置接口：" + (e && e.message ? e.message : e) + "（是否被其它驱动软件占用？）");
+        }
+      }
+      this.dev = dev;
+      this.userDisconnected = false;
+      this.inbox = []; this.seq = 0;
+      this.travelEvents = []; this.travelState = {}; this.travelSeq = 0; this.monitoring = false;
+      this.calib = { active: false, state: null, cells: [], updated: 0 };
+      dev.addEventListener("inputreport", this._onReport);
+      if (this.hbTimer) clearInterval(this.hbTimer);
+      this.hbTimer = setInterval(() => { this.send([0x01, 0x01]).catch(() => {}); }, 1000);
+      await sleep(40);
+      try { await this.readInfo(); } catch (e) { /* info 读取失败留给 snapshot 报错 */ }
+      this.log("已连接: " + (this.info ? this.info.model : "LZ75"));
+    }
+
+    async disconnect() {
+      if (this.hbTimer) { clearInterval(this.hbTimer); this.hbTimer = null; }
+      const dev = this.dev;
+      this.dev = null;
+      this.userDisconnected = true;
+      this.monitoring = false;
+      if (dev) {
+        try { dev.removeEventListener("inputreport", this._onReport); } catch (e) {}
+        try { if (dev.opened) await dev.close(); } catch (e) {}
+      }
+      this.log("已断开连接");
+    }
+
+    _onReport(e) {
+      if (!this.dev || e.device !== this.dev) return;
+      const u = new Uint8Array(e.data.buffer, e.data.byteOffset, e.data.byteLength);
+      const frame = new Uint8Array(1 + u.length);
+      frame[0] = e.reportId;
+      frame.set(u, 1);
+      const item = { seq: ++this.seq, pkt: frame };
+      this.inbox.push(item);
+      if (this.inbox.length > 4096) this.inbox.splice(0, 1024);
+      this._dispatch(frame);
+    }
+
+    _dispatch(pkt) {
+      if (pkt.length < 10 || pkt[1] !== 0x21) return;
+      if (pkt[5] === 3 && pkt[6] === 0x01) {
+        const row = pkt[7], col = pkt[8], travel = pkt[9];
+        this.travelSeq += 1;
+        this.travelEvents.push({ seq: this.travelSeq, row, col, travel, t: Date.now() / 1000 });
+        if (this.travelEvents.length > 6000) this.travelEvents.splice(0, 2000);
+        this.travelState[row + "," + col] = travel;
+      } else if (pkt[6] === 8 && pkt[5] >= 24) {
+        const bm = pkt.slice(8, 30);
+        const cells = [];
+        for (let c = 0; c < 22; c++) for (let r = 0; r < 6; r++) if ((bm[c] >> r) & 1) cells.push([r, c]);
+        this.calib = { active: pkt[7] === 1, state: pkt[7], cells, updated: Date.now() / 1000 };
+      }
+    }
+
+    // ---- low level --------------------------------------------------------
+    async send(payload) {
+      const dev = this.dev;
+      if (!dev || !dev.opened) throw new Error("键盘未连接");
+      await dev.sendReport(0x01, toBytes(payload));
+    }
+
+    _serial(fn) {
+      const p = this._lock.then(fn, fn);
+      this._lock = p.then(() => {}, () => {});
+      return p;
+    }
+
+    async _waitFor(pred, since, timeout) {
+      const deadline = nowMs() + timeout;
+      for (;;) {
+        for (const it of this.inbox) if (it.seq > since && pred(it.pkt)) return it.pkt;
+        if (nowMs() >= deadline) return null;
+        await sleep(3);
+      }
+    }
+
+    request(payload, pred, timeout = 700) {
+      return this._serial(async () => {
+        const since = this.seq;
+        await this.send(payload);
+        return this._waitFor(pred, since, timeout);
+      });
+    }
+
+    requestPackets(payload, pred, count, timeout = 1000, gap = 220) {
+      return this._serial(async () => {
+        const since = this.seq;
+        await this.send(payload);
+        const out = [];
+        let cursor = since;
+        let last = nowMs();
+        const deadline = nowMs() + timeout;
+        while (nowMs() < deadline && out.length < count) {
+          let got = false;
+          for (const it of this.inbox) {
+            if (it.seq > cursor && pred(it.pkt)) {
+              out.push(it.pkt);
+              cursor = it.seq;
+              got = true;
+              if (out.length >= count) break;
+            }
+          }
+          if (got) { last = nowMs(); continue; }
+          if (out.length && nowMs() - last > gap) break;
+          await sleep(3);
+        }
+        return out;
+      });
+    }
+
+    // ---- protocol helpers ---------------------------------------------------
+    static is(pkt, cmd, sub) {
+      if (!pkt || pkt.length < 7 || pkt[1] !== cmd) return false;
+      if (sub !== undefined && sub !== null && pkt[6] !== sub) return false;
+      return true;
+    }
+
+    async heartbeat(timeout = 500) {
+      const p = await this.request([0x01, 0x01], (x) => Device.is(x, 0x01), timeout);
+      if (!p || p.length < 21) return null;
+      return { raw: "", win_locked: !!p[6], connection: p[11], calibrated: !!p[20] };
+    }
+
+    async readInfo() {
+      const pkts = await this.requestPackets([0x0d], (p) => Device.is(p, 0x0d), 2);
+      const info = {
+        model: "", mcu: "", bootloader: "", kind: "", customer: "", product: "", firmware: "",
+        build_date: "", serial: "", max_travel: 36, fn_mask: "", calibrated: null, win_locked: null,
+      };
+      const dec = (p) => {
+        const bytes = p.slice(6, 6 + p[5]);
+        let s = "";
+        for (let i = 0; i < bytes.length; i++) { if (bytes[i] === 0) break; s += String.fromCharCode(bytes[i]); }
+        return s;
+      };
+      for (const p of pkts) {
+        if (p[4] === 0) {
+          info.model = dec(p);
+          const parts = info.model.split(",");
+          if (parts.length >= 6) {
+            info.mcu = parts[0]; info.bootloader = parts[1]; info.kind = parts[2]; info.customer = parts[3];
+            info.product = parts[4]; info.firmware = parts.slice(5).join(",");
+          }
+        } else if (p[4] === 1) info.build_date = dec(p);
+      }
+      let p = await this.request([0x15], (x) => Device.is(x, 0x15));
+      if (p && p[5] > 0) info.serial = dec(p).trim();
+      p = await this.request([0x21, 0, 0, 0, 0x18, 4], (x) => Device.is(x, 0x21, 4));
+      if (p && p.length > 7) info.max_travel = p[7];
+      p = await this.request([0x0e], (x) => Device.is(x, 0x0e));
+      if (p && p[5] > 0) info.fn_mask = Array.from(p.slice(6, 6 + p[5])).map((b) => b.toString(16).padStart(2, "0")).join("");
+      const hb = await this.heartbeat();
+      if (hb) { info.calibrated = hb.calibrated; info.win_locked = hb.win_locked; }
+      this.info = info;
+      return info;
+    }
+
+    async getKey(row, col, retries = 2) {
+      for (let i = 0; i < retries; i++) {
+        const p = await this.request([0x21, 0, 0, 0, 0x18, 5, row, col], (x) => Device.is(x, 0x21, 5));
+        if (p && p.length >= 12 && p[7] !== 0xff) {
+          return { mode: p[7], actuation: p[8], release: p[9], rt_press: p[10], rt_release: p[11] };
+        }
+      }
+      return { mode: 0xff, actuation: 0xff, release: 0xff, rt_press: 0xff, rt_release: 0xff };
+    }
+
+    async setKeys(cells, st) {
+      const bm = bitmapBytes(cells);
+      const payload = [0x21, 0, 0, 0, 0x18, st.mode & 0xff, ...bm,
+        st.actuation & 0xff, st.release & 0xff, st.rt_press & 0xff, st.rt_release & 0xff];
+      const p = await this.request(payload, (x) => Device.is(x, 0x21, 0), 900);
+      return !!p;
+    }
+
+    async resetAllKeys() {
+      const p = await this.request([0x21, 0, 0, 0, 0x18, 6], (x) => Device.is(x, 0x21, 0), 1200);
+      return !!p;
+    }
+
+    async setMonitor(cells, on) {
+      if (on) {
+        const payload = [0x21, 0, 0, 0, 0x18, 2, ...bitmapBytes(cells)];
+        return !!(await this.request(payload, (x) => Device.is(x, 0x21, 0)));
+      }
+      return !!(await this.request([0x21, 0, 0, 0, 0x18, 3], (x) => Device.is(x, 0x21, 0)));
+    }
+
+    async getPolling() {
+      const p = await this.request([0x21, 0, 0, 0, 0x18, 9, 0], (x) => Device.is(x, 0x21, 9));
+      return p && p.length > 7 ? p[7] : null;
+    }
+    async setPolling(v) {
+      const p = await this.request([0x21, 0, 0, 0, 0x18, 9, 1, v], (x) => Device.is(x, 0x21, 9), 1000);
+      return p && p.length > 7 ? p[7] : null;
+    }
+    async getDebounce() {
+      const p = await this.request([0x21, 0, 0, 0, 0x18, 10, 0], (x) => Device.is(x, 0x21, 10));
+      return p && p.length > 7 ? p[7] : null;
+    }
+    async setDebounce(v) {
+      const p = await this.request([0x21, 0, 0, 0, 0x18, 10, 1, v], (x) => Device.is(x, 0x21, 10), 1000);
+      return p && p.length > 7 ? p[7] : null;
+    }
+
+    static lightCmd(zone) { return zone === "key" ? 0x07 : 0x08; }
+    async getLighting(zone = "key") {
+      const cmd = Device.lightCmd(zone);
+      const p = await this.request([cmd, 0x01], (x) => Device.is(x, cmd) && x[5] >= 12);
+      if (!p) return new Array(12).fill(0);
+      return Array.from(p.slice(6, 18));
+    }
+    async setLighting(zone, values) {
+      const cmd = Device.lightCmd(zone);
+      await this._serial(async () => { await this.send([cmd, 0, 0, 0, 0x0e, ...values.slice(0, 12)]); });
+      await sleep(70);
+      return true;
+    }
+    async lightModes(zone = "key") {
+      const cmd = zone === "key" ? 0x0a : 0x02;
+      const p = await this.request([cmd, 0x01], (x) => Device.is(x, cmd));
+      if (!p) return [];
+      const modes = [];
+      for (let i = 0; i < p[5]; i++) {
+        const v = p[6 + i];
+        if (v === 0xa5 && p[7 + i] === 0x5a) break;
+        modes.push(v);
+      }
+      return modes;
+    }
+
+    async getSleep() {
+      const p = await this.request([0x14, 0x02], (x) => Device.is(x, 0x14));
+      if (!p || p.length < 13) return null;
+      return [p[10], (p[11] << 8) | p[12]];
+    }
+    async setSleep(lightOff, sleepS) {
+      const payload = [0x14, 0x01, 0, 0, 0, 0, 0, 0, 0, lightOff & 0xff, (sleepS >> 8) & 0xff, sleepS & 0xff, 0];
+      const p = await this.request(payload, (x) => Device.is(x, 0x14), 900);
+      return !!p;
+    }
+
+    async calibrateKey(row, col) {
+      const p = await this.request([0x21, 0, 0, 0, 0x18, 7, row, col], (x) => Device.is(x, 0x21, 7), 900);
+      return !!p;
+    }
+  }
+
+  const D = new Device();
+
+  // ---- app-level API (mirrors lz75/server.py) ---------------------------------
+  async function ensure() {
+    if (!D.connected) await D.connect(false);
+    return D;
+  }
+
+  function allCells() {
+    return LAYOUT.keys_def.map((k) => [k.row, k.col]);
+  }
+
+  function infoDict() {
+    return Object.assign({}, D.info);
+  }
+
+  async function snapshot() {
+    if (!D.connected) {
+      if (D.userDisconnected) {
+        return { connected: false, error: "已断开连接：点击右上角「连接键盘」重新连接", app: APP };
+      }
+      try { await D.connect(false); } catch (e) {
+        return { connected: false, error: e.message || String(e), app: APP };
+      }
+    }
+    const t0 = nowMs();
+    const keys = {};
+    for (const k of LAYOUT.keys_def) {
+      const ks = await D.getKey(k.row, k.col, 1);
+      if (ks.mode !== 0xff) keys[k.row + "," + k.col] = ks;
+    }
+    const [light, modes, polling, debounce, sl, hb] = await Promise.all([
+      D.getLighting("key"), D.lightModes("key"), D.getPolling(), D.getDebounce(), D.getSleep(), D.heartbeat(450),
+    ]);
+    return {
+      connected: true,
+      app: APP,
+      info: infoDict(),
+      keys,
+      lighting: { key: light },
+      light_modes: { key: modes },
+      polling, debounce,
+      sleep: sl || [0, 0],
+      heartbeat: hb,
+      monitoring: D.monitoring,
+      calib: D.calib,
+      layout: LAYOUT,
+      logs: D.logs.slice(-60),
+      read_ms: Math.round(nowMs() - t0),
+    };
+  }
+
+  async function backup() {
+    const snap = await snapshot();
+    if (!snap.connected) throw new Error("键盘未连接");
+    return {
+      format: "lz75-backup-v1",
+      created_at: (() => { const d = new Date(); const p = (n) => String(n).padStart(2, "0"); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`; })(),
+      device: snap.info.model,
+      firmware: snap.info.firmware,
+      keys: snap.keys,
+      lighting: snap.lighting,
+      light_modes: snap.light_modes,
+      polling: snap.polling,
+      debounce: snap.debounce,
+      sleep: snap.sleep,
+    };
+  }
+
+  async function restore(data) {
+    if (!data || data.format !== "lz75-backup-v1") throw new Error("不是有效的 LZ75 备份文件");
+    await ensure();
+    const groups = new Map();
+    for (const cell of Object.keys(data.keys || {})) {
+      const [r, c] = cell.split(",").map(Number);
+      const ks = data.keys[cell];
+      const sig = [ks.mode, ks.actuation, ks.release, ks.rt_press, ks.rt_release].join(",");
+      if (!groups.has(sig)) groups.set(sig, { st: ks, cells: [] });
+      groups.get(sig).cells.push([r, c]);
+    }
+    let n = 0;
+    for (const { st, cells } of groups.values()) {
+      const ok = await D.setKeys(cells, { mode: +st.mode, actuation: +st.actuation, release: +st.release, rt_press: +st.rt_press, rt_release: +st.rt_release });
+      if (!ok) throw new Error("写入按键设置超时");
+      n += cells.length;
+    }
+    const lk = data.lighting && data.lighting.key;
+    if (lk && lk.length) await D.setLighting("key", lk.slice(0, 12).map((v) => +v));
+    if ([1, 2, 4, 8].includes(+data.polling)) await D.setPolling(+data.polling);
+    if (typeof data.debounce === "number") await D.setDebounce(Math.max(0, Math.min(6, data.debounce)));
+    if (Array.isArray(data.sleep) && data.sleep.length === 2) await D.setSleep(+data.sleep[0], +data.sleep[1]);
+    D.log("已从备份恢复 " + n + " 个按键设置");
+    return { ok: true, keys: n };
+  }
+
+  async function api(path, body) {
+    try {
+      if (path === "/api/state") return await snapshot();
+      if (path === "/api/connect") { await D.connect(true); return { ok: true }; }
+      if (path === "/api/disconnect") { await D.disconnect(); return { ok: true }; }
+      if (path === "/api/logs") return { logs: D.logs.slice(-80) };
+      if (path === "/api/calibrate/progress") return D.calib;
+      if (path === "/api/backup") return await backup();
+      if (path === "/api/restore") return await restore(body);
+      if (path.startsWith("/api/travel")) {
+        const m = /since=(\d+)/.exec(path);
+        const since = m ? +m[1] : 0;
+        return {
+          seq: D.travelSeq,
+          events: D.travelEvents.filter((e) => e.seq > since),
+          state: Object.assign({}, D.travelState),
+          monitoring: D.monitoring,
+          calib: D.calib,
+        };
+      }
+
+      await ensure();
+      if (path === "/api/keys") {
+        const cells = body.cells.map((c) => [c[0], c[1]]);
+        const st = { mode: body.mode, actuation: body.actuation, release: body.release, rt_press: body.rt_press || 0, rt_release: body.rt_release || 0 };
+        const ok = await D.setKeys(cells, st);
+        if (!ok) throw new Error("写入超时：键盘没有应答");
+        const back = {};
+        for (const [r, c] of cells) back[r + "," + c] = await D.getKey(r, c, 2);
+        let msg = `写入 ${cells.length} 个键: 模式${st.mode} 触发${(st.actuation / 10).toFixed(1)}mm`;
+        if (st.mode === 12 || st.mode === 13) msg += ` RT ${(st.rt_press / 10).toFixed(1)}/${(st.rt_release / 10).toFixed(1)}mm`;
+        D.log(msg);
+        return { ok: true, keys: back };
+      }
+      if (path === "/api/keys/reset") {
+        const ok = await D.resetAllKeys();
+        if (!ok) throw new Error("重置超时：键盘没有应答");
+        D.log("已重置全部按键为出厂触发参数（校准基线会重新学习）", "warn");
+        return { ok: true };
+      }
+      if (path === "/api/settings/polling") {
+        const v = await D.setPolling(+body.value);
+        D.log("回报率 -> " + v + " kHz");
+        return { ok: v !== null, value: v };
+      }
+      if (path === "/api/settings/debounce") {
+        const v = await D.setDebounce(+body.value);
+        D.log("去抖 -> " + v);
+        return { ok: v !== null, value: v };
+      }
+      if (path === "/api/settings/sleep") {
+        const ok = await D.setSleep(+body.light_off, +body.sleep);
+        D.log(`休眠设置 -> 关灯 ${body.light_off}s / 休眠 ${body.sleep}s`);
+        return { ok, sleep: (await D.getSleep()) || [0, 0] };
+      }
+      if (path === "/api/lighting") {
+        const zone = body.zone || "key";
+        const vals = body.values.slice(0, 12).map((v) => +v & 0xff);
+        await D.setLighting(zone, vals);
+        D.log(`灯光(${zone}) -> [${vals.join(", ")}]`);
+        return { ok: true, values: await D.getLighting(zone) };
+      }
+      if (path === "/api/monitor") {
+        if (body.on) {
+          const ok = await D.setMonitor(allCells(), true);
+          D.monitoring = ok;
+          if (ok) D.travelState = {};
+          return { ok, monitoring: D.monitoring };
+        }
+        await D.setMonitor(null, false);
+        D.monitoring = false;
+        D.travelState = {};
+        return { ok: true, monitoring: false };
+      }
+      if (path === "/api/calibrate/key") {
+        const ok = await D.calibrateKey(+body.row, +body.col);
+        D.log(`单键校准 (${body.row},${body.col}) -> ${ok ? "已开始" : "无应答"}`);
+        return { ok };
+      }
+      if (path === "/api/calibrate/all") {
+        if ((body.action || "start") === "start") {
+          D.calib = { active: true, state: 1, cells: [], updated: Date.now() / 1000 };
+          await D._serial(() => D.send([0x21, 0, 0, 0, 0x18, 8, 0x00]));
+          D.log("开始全键校准：请把每个键按到底再松开", "warn");
+        } else {
+          await D._serial(() => D.send([0x21, 0, 0, 0, 0x18, 8, 0x01]));
+          D.log("已请求中止全键校准", "warn");
+        }
+        return { ok: true, calib: D.calib };
+      }
+      throw new Error("未知接口: " + path);
+    } catch (e) {
+      const msg = e && e.message ? e.message : String(e);
+      if (path !== "/api/state" && path !== "/api/travel" && !path.startsWith("/api/travel") && path !== "/api/logs") {
+        D.log("操作失败: " + msg, "error");
+      }
+      throw e;
+    }
+  }
+
+  window.LZ75Web = { api, device: D };
+})();
+
+</script>
+<script>
+// ---- app.js ----
+/* LZ75 驱动前端逻辑（无依赖） */
+"use strict";
+
+const $ = (s, r = document) => r.querySelector(s);
+const $$ = (s, r = document) => Array.from(r.querySelectorAll(s));
+
+async function api(path, body) {
+  if (window.LZ75_PORTABLE && window.LZ75Web) {
+    return window.LZ75Web.api(path, body);
+  }
+  const opt = { method: body === undefined ? "GET" : "POST", headers: {} };
+  if (body !== undefined) {
+    opt.headers["Content-Type"] = "application/json";
+    opt.body = JSON.stringify(body);
+  }
+  const res = await fetch(path, opt);
+  let data = null;
+  try { data = await res.json(); } catch (e) { data = null; }
+  if (!res.ok || (data && data.error)) {
+    throw new Error((data && data.error) || ("HTTP " + res.status));
+  }
+  return data;
+}
+
+function toast(msg, kind = "ok") {
+  const el = $("#toast");
+  el.textContent = msg;
+  el.className = "toast show " + kind;
+  clearTimeout(toast._t);
+  toast._t = setTimeout(() => { el.className = "toast"; }, 2600);
+}
+
+const mm = (raw) => (raw / 10).toFixed(1);
+
+const S = {
+  snap: null,
+  connected: false,
+  layout: null,
+  keys: {},
+  maxTravel: 37,
+  sel: new Set(),
+  dirty: false,
+  actEls: {},
+  travelEls: {},
+  built: false,
+  tab: "act",
+  light: [],
+  lightDraft: [],
+  lightModes: [],
+  travel: { seq: 0, state: {}, monitoring: false, timer: null, calib: null },
+  calibTimer: null,
+  calib: { active: false, state: null, cells: [] },
+  logs: [],
+};
+
+const FX_NAMES = {
+  0x00: ["极光", "单色渐变；全彩开关对本模式无效"],
+  0x01: ["呼吸", "亮度渐亮渐暗"],
+  0x02: ["静态常亮", "单色恒亮，主色生效"],
+  0x03: ["闪烁", "整体明灭"],
+  0x04: ["条纹", "条纹流动划过"],
+  0x06: ["烟火", "随机绽放的点"],
+  0x07: ["极速响应", "按下即亮并拖尾"],
+  0x08: ["模式 0x08", "厂商未命名"],
+  0x09: ["自动涟漪", "自动扩散的波纹"],
+  0x0B: ["音乐律动", "跟随环境声音变化"],
+  0x0C: ["自定义", "逐键配色（驱动暂未提供画板）"],
+  0x0E: ["涟漪", "扩散波纹"],
+  0x0F: ["响应", "按下点亮，松开熄灭"],
+  0x10: ["模式 0x10", "厂商未命名"],
+};
+
+/* ============================ 键盘渲染 ============================ */
+function buildBoards() {
+  const L = S.layout;
+  for (const [boardId, els, interactive] of [["#boardAct", S.actEls, true], ["#boardTravel", S.travelEls, false]]) {
+    const board = $(boardId);
+    board.innerHTML = "";
+    for (const k of L.keys_def) {
+      const cell = k.row + "," + k.col;
+      const wrap = document.createElement("div");
+      wrap.className = "key";
+      wrap.style.left = (k.x / L.width * 100) + "%";
+      wrap.style.top = (k.y / L.height * 100) + "%";
+      wrap.style.width = (k.w / L.width * 100) + "%";
+      wrap.style.height = (k.h / L.height * 100) + "%";
+      const cap = document.createElement("button");
+      cap.type = "button";
+      cap.className = "cap";
+      cap.dataset.cell = cell;
+      const text = k.label || "Space";
+      const lbl = document.createElement("span");
+      lbl.className = "lbl" + (text.length > 2 ? " small" : "");
+      lbl.textContent = text;
+      cap.appendChild(lbl);
+      if (interactive) {
+        const badge = document.createElement("span");
+        badge.className = "badge";
+        const rt = document.createElement("span");
+        rt.className = "rtmark";
+        rt.textContent = "RT";
+        cap.appendChild(badge);
+        cap.appendChild(rt);
+        cap.addEventListener("click", () => toggleSelect(cell));
+        els[cell] = { cap, lbl, badge, rt };
+      } else {
+        const fill = document.createElement("i");
+        fill.className = "fill";
+        const tval = document.createElement("span");
+        tval.className = "tval";
+        cap.appendChild(fill);
+        cap.appendChild(tval);
+        els[cell] = { cap, lbl, fill, tval };
+      }
+      wrap.appendChild(cap);
+      board.appendChild(wrap);
+    }
+  }
+}
+
+function heatColor(ap) {
+  const t = Math.max(0, Math.min(1, (ap - 1) / Math.max(1, S.maxTravel - 1)));
+  const hue = 8 + t * 200;
+  return { hue, bg: `hsl(${hue} 46% 24%)`, bd: `hsl(${hue} 60% 48%)` };
+}
+
+function colorize(cap, ap) {
+  const c = heatColor(ap);
+  cap.style.background = `linear-gradient(180deg, ${c.bg}, hsl(${c.hue} 50% 17%))`;
+  cap.style.borderColor = c.bd;
+}
+
+function renderActBoard() {
+  for (const cell in S.actEls) {
+    const el = S.actEls[cell];
+    const ks = S.keys[cell];
+    if (!ks || ks.mode === 0xff) { el.cap.style.display = "none"; continue; }
+    colorize(el.cap, ks.actuation);
+    el.badge.textContent = mm(ks.actuation);
+    const isRt = ks.mode === 12 || ks.mode === 13;
+    el.rt.style.display = isRt ? "" : "none";
+    el.cap.classList.toggle("selected", S.sel.has(cell));
+  }
+}
+
+/* ============================ 选择与面板 ============================ */
+function orderedSelection() {
+  if (!S.layout) return [];
+  return S.layout.keys_def.map(k => k.row + "," + k.col).filter(c => S.sel.has(c));
+}
+
+function toggleSelect(cell) {
+  if (S.sel.has(cell)) S.sel.delete(cell); else S.sel.add(cell);
+  renderSelChips();
+  renderActBoard();
+  syncPanelFromSelection();
+}
+
+function renderSelChips() {
+  const box = $("#selChips");
+  const sel = orderedSelection();
+  if (!sel.length) { box.innerHTML = '<span class="muted">未选中任何按键（右侧参数可直接“应用到全部”）</span>'; return; }
+  const names = sel.slice(0, 8).map(c => {
+    const ks = S.keys[c];
+    const k = (S.layout.keys_def.find(d => (d.row + "," + d.col) === c));
+    return `<span class="chip">${k ? k.label || "Space" : c}</span>`;
+  });
+  if (sel.length > 8) names.push(`<span class="chip more">+${sel.length - 8}</span>`);
+  box.innerHTML = names.join("");
+}
+
+function panelState() {
+  const rt = $("#rtChk").checked;
+  const adv = $("#advChk").checked;
+  const ap = +$("#apRange").value;
+  const rel = +$("#relRange").value;
+  const rtp = +$("#rtpRange").value;
+  const rtr = +$("#rtrRange").value;
+  return {
+    mode: rt ? (adv ? 13 : 12) : (adv ? 1 : 0),
+    actuation: ap,
+    release: adv ? rel : ap,
+    rt_press: rt ? rtp : 0,
+    rt_release: rt ? rtr : 0,
+  };
+}
+
+function updatePanelUI() {
+  const rt = $("#rtChk").checked;
+  const adv = $("#advChk").checked;
+  $("#apOut").textContent = mm(+$("#apRange").value) + " mm";
+  $("#rtpOut").textContent = mm(+$("#rtpRange").value) + " mm";
+  $("#rtrOut").textContent = mm(+$("#rtrRange").value) + " mm";
+  $("#relOut").textContent = mm(+$("#relRange").value) + " mm";
+  $("#relLabel").textContent = rt ? "RT 结束点行程" : "独立释放行程";
+  $("#advHint").textContent = rt ? "RT 开启时：回弹到该行程以下才结束 RT" : "RT 关闭时：抬起使用单独的释放行程";
+  $("#rtBox").classList.toggle("hidden", !rt);
+  $("#relBox").classList.toggle("hidden", !adv);
+}
+
+function fillPanel(ks) {
+  if (ks) {
+    $("#apRange").value = ks.actuation;
+    const rt = ks.mode === 12 || ks.mode === 13;
+    const adv = ks.mode === 1 || ks.mode === 13;
+    $("#rtChk").checked = rt;
+    $("#advChk").checked = adv;
+    $("#rtpRange").value = ks.rt_press || 5;
+    $("#rtrRange").value = ks.rt_release || 5;
+    $("#relRange").value = ks.release;
+  }
+  updatePanelUI();
+  S.dirty = false;
+  refreshApplyButtons();
+}
+
+function refreshApplyButtons() {
+  $("#btnApplySel").disabled = S.sel.size === 0 || !S.dirty;
+  $("#btnApplySel").textContent = S.sel.size ? `应用到选中 (${S.sel.size})` : "应用到选中";
+}
+
+function syncPanelFromSelection() {
+  const sel = orderedSelection();
+  fillPanel(sel.length ? S.keys[sel[0]] : null);
+}
+
+function onPanelInput() {
+  updatePanelUI();
+  S.dirty = true;
+  refreshApplyButtons();
+}
+
+function allCells() {
+  return S.layout.keys_def.map(k => [k.row, k.col]);
+}
+
+async function doApply(cells) {
+  const st = panelState();
+  if (st.mode === 1 || st.mode === 13) {
+    /* 合法：独立释放点 */
+  }
+  try {
+    const r = await api("/api/keys", { cells, ...st });
+    for (const c in r.keys) S.keys[c] = r.keys[c];
+    renderActBoard();
+    fillPanel(orderedSelection().length ? S.keys[orderedSelection()[0]] : null);
+    let tip = `已写入 ${cells.length} 个键 · 触发 ${mm(st.actuation)} mm`;
+    if (st.rt_press) tip += ` · RT ${mm(st.rt_press)}/${mm(st.rt_release)} mm`;
+    toast(tip);
+    refreshLogs();
+  } catch (e) { toast("写入失败：" + e.message, "err"); }
+}
+
+/* ============================ 预设 ============================ */
+const PRESETS = [
+  { name: "FPS 急停", tag: "CS2 / 无畏契约", desc: "0.5 mm · RT 0.1 / 0.1 mm", s: { mode: 12, actuation: 5, release: 5, rt_press: 1, rt_release: 1 } },
+  { name: "MOBA / 动作", tag: "英雄联盟 / 三角洲", desc: "1.2 mm · RT 0.2 / 0.2 mm", s: { mode: 12, actuation: 12, release: 12, rt_press: 2, rt_release: 2 } },
+  { name: "日常打字", tag: "办公 / 码字", desc: "2.0 mm · 关闭 RT", s: { mode: 0, actuation: 20, release: 20, rt_press: 0, rt_release: 0 } },
+  { name: "出厂默认", tag: "恢复单键默认参数", desc: "1.8 mm · 关闭 RT", s: { mode: 0, actuation: 18, release: 18, rt_press: 0, rt_release: 0 } },
+];
+
+function renderPresets() {
+  const box = $("#presets");
+  box.innerHTML = "";
+  for (const p of PRESETS) {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "preset";
+    b.innerHTML = `<em>${p.tag}</em><b>${p.name}</b><span>${p.desc}</span>`;
+    b.addEventListener("click", async () => {
+      const sel = orderedSelection().map(c => c.split(",").map(Number));
+      const target = sel.length ? sel : allCells();
+      try {
+        const r = await api("/api/keys", { cells: target, ...p.s });
+        for (const c in r.keys) S.keys[c] = r.keys[c];
+        S.dirty = false;
+        renderActBoard();
+        syncPanelFromSelection();
+        toast(`「${p.name}」已应用到 ${target.length} 个键`);
+        refreshLogs();
+      } catch (e) { toast("写入失败：" + e.message, "err"); }
+    });
+    box.appendChild(b);
+  }
+}
+
+/* ============================ 行程测试 ============================ */
+async function setMonitor(on) {
+  try {
+    const r = await api("/api/monitor", { on });
+    S.travel.monitoring = !!r.monitoring;
+    $("#btnMon").textContent = S.travel.monitoring ? "停止监听" : "开始监听";
+    $("#btnMon").classList.toggle("primary", !S.travel.monitoring);
+    if (S.travel.monitoring) {
+      S.travel.state = {};
+      S.travel.seq = 0;
+      resetTravelBoard();
+      if (!S.travel.timer) S.travel.timer = setInterval(pollTravel, 45);
+    } else {
+      clearInterval(S.travel.timer);
+      S.travel.timer = null;
+      resetTravelBoard();
+      renderTravelList();
+    }
+  } catch (e) { toast("监听失败：" + e.message, "err"); }
+}
+
+function resetTravelBoard() {
+  for (const cell in S.travelEls) {
+    const el = S.travelEls[cell];
+    el.cap.classList.remove("has-travel");
+    el.fill.style.height = "0%";
+    el.tval.textContent = "";
+  }
+}
+
+function renderTravelCell(cell, travel) {
+  const el = S.travelEls[cell];
+  if (!el) return;
+  const pct = Math.max(0, Math.min(100, travel / S.maxTravel * 100));
+  el.fill.style.height = pct + "%";
+  const hue = 200 - pct * 2;
+  el.fill.style.background = `linear-gradient(180deg, hsla(${hue} 90% 62% / .88), hsla(${hue} 85% 50% / .62))`;
+  el.tval.textContent = travel > 0 ? (travel / 10).toFixed(1) : "";
+  el.cap.classList.toggle("has-travel", travel > 0);
+}
+
+function renderTravelList() {
+  const box = $("#travelList");
+  const rows = [];
+  for (const cell in S.travel.state) {
+    const v = S.travel.state[cell];
+    if (v > 0) rows.push([cell, v]);
+  }
+  rows.sort((a, b) => b[1] - a[1]);
+  if (!rows.length) { box.innerHTML = '<span class="muted">暂无</span>'; return; }
+  box.innerHTML = rows.slice(0, 10).map(([cell, v]) => {
+    const k = S.layout.keys_def.find(d => (d.row + "," + d.col) === cell);
+    const name = k ? (k.label || "Space") : cell;
+    const pct = Math.min(100, v / S.maxTravel * 100);
+    return `<div class="travel-item"><span class="k">${name}</span><span class="track"><i style="width:${pct}%"></i></span><span class="v">${(v / 10).toFixed(1)} mm</span></div>`;
+  }).join("");
+}
+
+async function pollTravel() {
+  if (!S.travel.monitoring) return;
+  try {
+    const r = await api("/api/travel?since=" + S.travel.seq);
+    S.travel.seq = r.seq;
+    const touched = new Set();
+    for (const ev of r.events) {
+      const cell = ev.row + "," + ev.col;
+      S.travel.state[cell] = ev.travel;
+      touched.add(cell);
+    }
+    for (const cell in r.state) S.travel.state[cell] = r.state[cell];
+    if (r.events.length) {
+      for (const cell of touched) renderTravelCell(cell, S.travel.state[cell] || 0);
+      renderTravelList();
+    }
+    if (r.calib && (r.calib.state !== S.calib.state || (r.calib.cells || []).length !== (S.calib.cells || []).length || r.calib.active !== S.calib.active)) {
+      S.calib = r.calib;
+      renderCalib();
+    }
+  } catch (e) { /* 忽略瞬时错误 */ }
+}
+
+/* ============================ 灯光 ============================ */
+function rgbToHex(r, g, b) {
+  return "#" + [r, g, b].map(v => v.toString(16).padStart(2, "0")).join("");
+}
+function hexToRgb(hex) {
+  const m = /^#?([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(hex);
+  return m ? [parseInt(m[1], 16), parseInt(m[2], 16), parseInt(m[3], 16)] : [0, 0, 0];
+}
+
+function renderFxGrid() {
+  const box = $("#fxGrid");
+  box.innerHTML = "";
+  for (const id of S.lightModes) {
+    const [nm, ds] = FX_NAMES[id] || ["模式 0x" + id.toString(16), "未知效果"];
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "fx" + (S.lightDraft[0] === id ? " active" : "");
+    b.dataset.mode = id;
+    b.innerHTML = `<span class="id">MODE 0x${id.toString(16).padStart(2, "0").toUpperCase()}</span><span class="nm">${nm}</span><span class="ds">${ds}</span>`;
+    b.addEventListener("click", () => {
+      S.lightDraft[0] = id;
+      renderFxGrid();
+    });
+    box.appendChild(b);
+  }
+}
+
+/* 本平台（M484 + witmodSdk）12 字节灯光块：
+ * [0]模式 [1]亮度 [2]速度 [3..5]保留(旧版固件配色位，写入时与[6..8]同步) [6..8]RGB
+ * [9]方向/选项 [10]全彩(bit0) [11]flag
+ */
+function renderLightControls() {
+  const d = S.lightDraft;
+  $("#ltBright").value = d[1];
+  $("#ltBrightOut").textContent = d[1];
+  $("#ltSpeed").value = d[2];
+  $("#ltSpeedOut").textContent = d[2];
+  const hex = rgbToHex(d[6], d[7], d[8]);
+  $("#ltColorA").value = hex;
+  $("#ltColorAHex").textContent = hex.toUpperCase();
+  $("#ltDir").value = d[9] & 7;
+  $("#ltDirOut").textContent = d[9] & 7;
+  $("#ltFull").checked = !!(d[10] & 1);
+  $("#lightRaw").textContent = d.map(v => v.toString(16).padStart(2, "0").toUpperCase()).join(" ");
+}
+
+function onLightInput() {
+  const d = S.lightDraft;
+  d[1] = +$("#ltBright").value;
+  d[2] = +$("#ltSpeed").value;
+  const a = hexToRgb($("#ltColorA").value);
+  d[3] = a[0]; d[4] = a[1]; d[5] = a[2];
+  d[6] = a[0]; d[7] = a[1]; d[8] = a[2];
+  d[9] = +$("#ltDir").value;
+  d[10] = ($("#ltFull").checked ? 1 : 0);
+  d[11] = 0;
+  renderLightControls();
+}
+
+async function applyLight() {
+  try {
+    const r = await api("/api/lighting", { zone: "key", values: S.lightDraft });
+    S.light = r.values.slice();
+    S.lightDraft = r.values.slice();
+    renderFxGrid();
+    renderLightControls();
+    toast("灯光已应用");
+    refreshLogs();
+  } catch (e) { toast("应用失败：" + e.message, "err"); }
+}
+
+/* ---- 自动巡览：每 4 秒切换一种效果，方便肉眼找出想要的效果 ---- */
+let tourTimer = null;
+let tourIdx = 0;
+let tourSavedMode = null;
+
+function stopTour(restore) {
+  if (tourTimer) { clearInterval(tourTimer); tourTimer = null; }
+  $("#btnLightTour").textContent = "自动巡览";
+  if (restore && tourSavedMode !== null) {
+    S.lightDraft[0] = tourSavedMode;
+    tourSavedMode = null;
+    api("/api/lighting", { zone: "key", values: S.lightDraft }).then(r => {
+      S.light = r.values.slice(); S.lightDraft = r.values.slice();
+      renderFxGrid(); renderLightControls();
+    }).catch(() => {});
+  }
+}
+
+async function tourStep() {
+  if (tourIdx >= S.lightModes.length) { stopTour(true); toast("巡览结束"); return; }
+  const m = S.lightModes[tourIdx++];
+  S.lightDraft[0] = m;
+  S.lightDraft[10] = ($("#ltFull").checked ? 1 : 0);
+  renderFxGrid();
+  $("#btnLightTour").textContent = `巡览中 ${tourIdx}/${S.lightModes.length} · 停止`;
+  try {
+    const r = await api("/api/lighting", { zone: "key", values: S.lightDraft });
+    S.light = r.values.slice();
+    renderLightControls();
+  } catch (e) { /* ignore */ }
+}
+
+function startTour() {
+  tourSavedMode = S.lightDraft[0];
+  tourIdx = 0;
+  $("#btnLightTour").textContent = "巡览中 · 停止";
+  tourStep();
+  tourTimer = setInterval(tourStep, 4000);
+}
+
+/* ============================ 校准 ============================ */
+function buildCalibGrid() {
+  const box = $("#calibGrid");
+  if (!S.layout) return;
+  const valid = new Set(S.layout.keys_def.map(k => k.row + "," + k.col));
+  box.innerHTML = "";
+  for (let r = 0; r < 6; r++) {
+    for (let c = 0; c < 22; c++) {
+      const i = document.createElement("i");
+      const cell = r + "," + c;
+      i.dataset.cell = cell;
+      i.className = valid.has(cell) ? "wait" : "none";
+      i.title = "矩阵 (" + r + "," + c + ")";
+      box.appendChild(i);
+    }
+  }
+}
+
+function renderCalib() {
+  const cal = S.calib || {};
+  const done = new Set((cal.cells || []).map(c => c[0] + "," + c[1]));
+  const total = 82;
+  const n = Math.min(total, done.size);
+  $$("#calibGrid i").forEach(i => {
+    if (i.classList.contains("none")) return;
+    i.classList.toggle("ok", done.has(i.dataset.cell));
+    i.classList.toggle("wait", !done.has(i.dataset.cell));
+  });
+  const active = !!cal.active;
+  $("#btnCalAbort").disabled = !active;
+  $("#btnCalAll").disabled = active;
+  const prog = $("#calibProgress");
+  prog.classList.toggle("hidden", !(active || cal.state !== null));
+  $("#calibBar").style.width = (n / total * 100) + "%";
+  if (active) {
+    $("#calibText").textContent = `正在校准：已稳定 ${n} / ${total} 个键。请把未点亮的键逐个按到底再松开；全部点亮后自动完成。`;
+  } else if (cal.state === 0) {
+    $("#calibText").textContent = `校准完成：${n} / ${total} 个键已学习静止基线。`;
+  } else if (cal.state === 4) {
+    $("#calibText").textContent = "校准已中止。可以再次开始全键校准。";
+  } else {
+    $("#calibText").textContent = "尚未开始。全键校准开始后，请按提示把每个键依次按到底再松开。";
+  }
+}
+
+async function startCalibAll() {
+  try {
+    await api("/api/calibrate/all", { action: "start" });
+    S.calib = { active: true, state: 1, cells: [] };
+    renderCalib();
+    if (!S.calibTimer) S.calibTimer = setInterval(pollCalib, 350);
+    toast("全键校准已开始：请把每个键按到底再松开");
+  } catch (e) { toast("启动失败：" + e.message, "err"); }
+}
+
+async function abortCalibAll() {
+  try {
+    await api("/api/calibrate/all", { action: "abort" });
+    toast("已请求中止校准");
+  } catch (e) { toast("中止失败：" + e.message, "err"); }
+}
+
+async function pollCalib() {
+  try {
+    const r = await api("/api/calibrate/progress");
+    const prevState = S.calib && S.calib.state;
+    S.calib = r;
+    renderCalib();
+    if (!r.active) {
+      clearInterval(S.calibTimer); S.calibTimer = null;
+      if (r.state === 0) toast("校准完成：全部按键已学习静止基线");
+      else if (r.state === 4 && prevState === 1) toast("校准已中止");
+    }
+  } catch (e) { /* ignore */ }
+}
+
+async function calibSingleKey() {
+  const v = $("#calKeySel").value;
+  if (!v) return;
+  const [row, col] = v.split(",").map(Number);
+  try {
+    await api("/api/calibrate/key", { row, col });
+    toast("已发送单键校准：请保持该键静止片刻");
+    refreshLogs();
+  } catch (e) { toast("校准失败：" + e.message, "err"); }
+}
+
+/* ============================ 设置 ============================ */
+function renderSettings() {
+  const snap = S.snap;
+  $("#setPolling").value = String(snap.polling || 8);
+  $("#setDebounce").value = snap.debounce ?? 3;
+  $("#setDebounceOut").textContent = snap.debounce ?? 3;
+  if (snap.sleep) {
+    $("#setLightOff").value = snap.sleep[0];
+    $("#setSleep").value = snap.sleep[1];
+  }
+  renderInfoTable();
+  $("#logBox").textContent = (S.logs.length ? S.logs : snap.logs || []).map(l => `[${l.t}] ${l.msg}`).join("\n") || "（暂无日志）";
+}
+
+function renderInfoTable() {
+  const s = S.snap, i = s.info, hb = s.heartbeat || {};
+  const rows = [
+    ["型号串", i.model],
+    ["平台 / MCU", `${i.mcu} · Bootloader ${i.bootloader}`],
+    ["产品代号", `${i.product}（客户码 ${i.customer}）`],
+    ["固件版本", i.firmware],
+    ["编译日期", i.build_date],
+    ["序列号", i.serial || "（未写入）"],
+    ["最大行程", `${mm(i.max_travel)} mm（0.1 mm 步进）`],
+    ["校准状态", i.calibrated ? "已完成校准" : "未校准 / 已重置"],
+    ["Win 键锁定", hb.win_locked ? "已锁定" : "未锁定"],
+    ["回报率", `${s.polling || "-"} kHz`],
+    ["去抖", `${s.debounce}`],
+    ["休眠", `关灯 ${s.sleep[0]} s / 休眠 ${s.sleep[1]} s`],
+    ["配置通道", "HID MI_02 · usage page 0xFF1B · report 0x01"],
+    ["驱动版本", `${s.app.name} v${s.app.version}`],
+  ];
+  $("#infoTable").innerHTML = rows.map(([k, v]) => `<tr><td>${k}</td><td>${v ?? "-"}</td></tr>`).join("");
+}
+
+async function refreshLogs() {
+  try {
+    const r = await api("/api/logs");
+    S.logs = r.logs || [];
+    $("#logBox").textContent = S.logs.map(l => `[${l.t}] ${l.msg}`).join("\n") || "（暂无日志）";
+    $("#logBox").scrollTop = $("#logBox").scrollHeight;
+  } catch (e) { /* ignore */ }
+}
+
+/* ============================ 状态载入 ============================ */
+function applyState(snap) {
+  if (!snap) return;
+  S.snap = snap;
+  S.connected = !!snap.connected;
+  document.body.classList.toggle("offline", !S.connected);
+
+  const pill = $("#connPill");
+  pill.classList.toggle("ok", S.connected);
+  pill.classList.toggle("bad", !S.connected);
+  $("#connText").textContent = S.connected ? "已连接" : (window.LZ75_PORTABLE ? "连接键盘" : "未连接");
+
+  if (!S.connected) {
+    $("#devline").textContent = snap.error ? ("连接失败：" + snap.error) : "键盘未连接";
+    return;
+  }
+  const i = snap.info;
+  $("#devline").textContent = `LZ75 82键磁轴 · 固件 ${i.firmware} · 编译 ${i.build_date} · 平台 ${i.mcu} · 读取耗时 ${snap.read_ms} ms`;
+
+  S.keys = snap.keys || {};
+  S.maxTravel = i.max_travel || 37;
+  S.layout = snap.layout;
+  S.light = (snap.lighting && snap.lighting.key ? snap.lighting.key : []).slice();
+  S.lightDraft = S.light.slice();
+  S.lightModes = (snap.light_modes && snap.light_modes.key ? snap.light_modes.key : []).slice();
+  S.calib = snap.calib || { active: false, state: null, cells: [] };
+  S.logs = snap.logs || [];
+
+  if (!S.built) {
+    buildBoards();
+    renderPresets();
+    S.built = true;
+    buildCalibGrid();
+    const sel = $("#calKeySel");
+    sel.innerHTML = S.layout.keys_def.map(k => `<option value="${k.row},${k.col}">${k.label || "Space"}</option>`).join("");
+  }
+  $("#apRange").max = S.maxTravel;
+  $("#relRange").max = S.maxTravel;
+  $("#apMax").textContent = mm(S.maxTravel) + " mm";
+  $("#travelMax").textContent = mm(S.maxTravel);
+
+  /* 只保留仍然存在的选择 */
+  const valid = new Set(S.layout.keys_def.map(k => k.row + "," + k.col));
+  for (const c of Array.from(S.sel)) if (!valid.has(c)) S.sel.delete(c);
+
+  renderActBoard();
+  renderSelChips();
+  syncPanelFromSelection();
+  renderFxGrid();
+  renderLightControls();
+  renderSettings();
+  renderCalib();
+  if (S.calib.active && !S.calibTimer) S.calibTimer = setInterval(pollCalib, 350);
+}
+
+async function loadState() {
+  try {
+    const snap = await api("/api/state");
+    applyState(snap);
+  } catch (e) {
+    $("#devline").textContent = "无法连接本地服务：" + e.message;
+    toast("本地服务无响应", "err");
+  }
+}
+
+/* ============================ 事件绑定 ============================ */
+function bindEvents() {
+  $$("#tabs button").forEach(b => b.addEventListener("click", () => switchTab(b.dataset.tab)));
+
+  $("#btnSelectAll").addEventListener("click", () => {
+    S.sel = new Set(S.layout.keys_def.map(k => k.row + "," + k.col));
+    renderSelChips(); renderActBoard(); syncPanelFromSelection();
+  });
+  $("#btnSelectNone").addEventListener("click", () => {
+    S.sel.clear();
+    renderSelChips(); renderActBoard(); syncPanelFromSelection();
+  });
+
+  ["apRange", "relRange", "rtpRange", "rtrRange"].forEach(id => $("#" + id).addEventListener("input", onPanelInput));
+  $("#rtChk").addEventListener("change", onPanelInput);
+  $("#advChk").addEventListener("change", onPanelInput);
+
+  $("#btnApplySel").addEventListener("click", () => {
+    const cells = orderedSelection().map(c => c.split(",").map(Number));
+    if (cells.length) doApply(cells);
+  });
+  $("#btnApplyAll").addEventListener("click", () => {
+    if ($("#btnApplyAll").dataset.confirm === "1") {
+      $("#btnApplyAll").dataset.confirm = "0";
+      doApply(allCells());
+    } else {
+      $("#btnApplyAll").dataset.confirm = "1";
+      $("#btnApplyAll").textContent = "确认应用到全部 82 键";
+      setTimeout(() => { $("#btnApplyAll").dataset.confirm = "0"; $("#btnApplyAll").textContent = "应用到全部"; }, 3000);
+    }
+  });
+
+  $("#btnMon").addEventListener("click", () => setMonitor(!S.travel.monitoring));
+
+  ["ltBright", "ltSpeed", "ltColorA", "ltDir", "ltFull"].forEach(id =>
+    $("#" + id).addEventListener("input", onLightInput));
+  $("#btnLightApply").addEventListener("click", applyLight);
+  $("#btnLightReload").addEventListener("click", async () => { stopTour(false); await loadState(); toast("已从键盘重新读取"); });
+  $("#btnLightTour").addEventListener("click", () => {
+    if (tourTimer) { stopTour(true); toast("已停止巡览"); }
+    else { startTour(); toast("开始巡览：每 4 秒切换一种效果"); }
+  });
+
+  $("#btnCalAll").addEventListener("click", startCalibAll);
+  $("#btnCalAbort").addEventListener("click", abortCalibAll);
+  $("#btnCalKey").addEventListener("click", calibSingleKey);
+
+  $("#setPolling").addEventListener("change", async () => {
+    try {
+      const r = await api("/api/settings/polling", { value: +$("#setPolling").value });
+      S.snap.polling = r.value; renderInfoTable(); toast(`回报率已设为 ${r.value} kHz`); refreshLogs();
+    } catch (e) { toast("设置失败：" + e.message, "err"); }
+  });
+  $("#setDebounce").addEventListener("input", () => { $("#setDebounceOut").textContent = $("#setDebounce").value; });
+  $("#setDebounce").addEventListener("change", async () => {
+    try {
+      const r = await api("/api/settings/debounce", { value: +$("#setDebounce").value });
+      S.snap.debounce = r.value; renderInfoTable(); toast(`去抖已设为 ${r.value}`); refreshLogs();
+    } catch (e) { toast("设置失败：" + e.message, "err"); }
+  });
+  $("#btnSleepApply").addEventListener("click", async () => {
+    try {
+      const r = await api("/api/settings/sleep", { light_off: +$("#setLightOff").value, sleep: +$("#setSleep").value });
+      if (r.sleep) { S.snap.sleep = r.sleep; $("#setLightOff").value = r.sleep[0]; $("#setSleep").value = r.sleep[1]; }
+      renderInfoTable(); toast("休眠设置已保存"); refreshLogs();
+    } catch (e) { toast("设置失败：" + e.message, "err"); }
+  });
+  $("#btnResetKeys").addEventListener("click", async () => {
+    if (!confirm("将把全部 82 键的触发行程恢复为 1.8 mm 并关闭 RT，同时清除静止基线（自动重新学习）。\n此操作不可撤销，确定继续？")) return;
+    try {
+      await api("/api/keys/reset", {});
+      await loadState();
+      toast("已恢复默认触发参数");
+    } catch (e) { toast("重置失败：" + e.message, "err"); }
+  });
+  $("#btnBackup").addEventListener("click", async () => {
+    if (window.LZ75_PORTABLE) {
+      try {
+        const data = await api("/api/backup");
+        const blob = new Blob([JSON.stringify(data, null, 1)], { type: "application/json" });
+        const a = document.createElement("a");
+        a.href = URL.createObjectURL(blob);
+        a.download = "lz75-backup.json";
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(a.href), 3000);
+        toast("备份已导出（下载 lz75-backup.json）");
+      } catch (e) { toast("导出失败：" + e.message, "err"); }
+      return;
+    }
+    window.location.href = "/api/backup";
+  });
+  $("#fileRestore").addEventListener("change", async (ev) => {
+    const f = ev.target.files[0];
+    if (!f) return;
+    try {
+      const data = JSON.parse(await f.text());
+      if (data.format !== "lz75-backup-v1") throw new Error("不是 LZ75 驱动导出的备份文件");
+      if (!confirm(`备份时间：${data.created_at}\n设备：${data.device}\n\n将用备份内容覆盖当前键盘的触发参数与设置，确定继续？`)) { ev.target.value = ""; return; }
+      const r = await api("/api/restore", data);
+      await loadState();
+      toast(`已恢复备份（${r.keys} 个按键设置）`);
+    } catch (e) { toast("恢复失败：" + e.message, "err"); }
+    ev.target.value = "";
+  });
+
+  $("#connPill").addEventListener("click", async () => {
+    if (window.LZ75_PORTABLE) {
+      try {
+        if (S.connected) {
+          await api("/api/disconnect", {});
+          toast("已断开键盘");
+          await loadState();
+        } else {
+          await api("/api/connect", {});
+          await loadState();
+          if (S.connected) toast("已连接键盘");
+        }
+      } catch (e) { toast("连接失败：" + e.message, "err"); }
+      return;
+    }
+    try {
+      if (S.connected) {
+        await api("/api/disconnect", {});
+      }
+      await api("/api/connect", {});
+      toast("正在重新连接…");
+      setTimeout(loadState, 350);
+    } catch (e) { toast("连接失败：" + e.message, "err"); }
+  });
+}
+
+function switchTab(tab) {
+  if (S.tab === "travel" && tab !== "travel" && S.travel.monitoring) setMonitor(false);
+  if (S.tab === "light" && tab !== "light" && tourTimer) stopTour(true);
+  S.tab = tab;
+  if (location.hash.replace("#", "") !== tab) history.replaceState(null, "", "#" + tab);
+  $$("#tabs button").forEach(b => b.classList.toggle("active", b.dataset.tab === tab));
+  $$(".tab-page").forEach(p => p.classList.toggle("active", p.id === "tab-" + tab));
+  if (tab === "settings") { renderInfoTable(); refreshLogs(); }
+  if (tab === "act") renderActBoard();
+  if (tab === "light") { /* keep drafts */ }
+}
+
+window.addEventListener("DOMContentLoaded", () => {
+  bindEvents();
+  loadState().then(() => {
+    const h = location.hash.replace("#", "");
+    if (["act", "travel", "light", "settings"].includes(h) && h !== "act") switchTab(h);
+  });
+  setInterval(() => { if (S.connected) refreshLogs(); }, 8000);
+});
+
+</script>
+</body>
+</html>

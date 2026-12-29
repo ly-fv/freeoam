@@ -5,6 +5,9 @@ const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => Array.from(r.querySelectorAll(s));
 
 async function api(path, body) {
+  if (window.LZ75_PORTABLE && window.LZ75Web) {
+    return window.LZ75Web.api(path, body);
+  }
   const opt = { method: body === undefined ? "GET" : "POST", headers: {} };
   if (body !== undefined) {
     opt.headers["Content-Type"] = "application/json";
@@ -614,7 +617,7 @@ function applyState(snap) {
   const pill = $("#connPill");
   pill.classList.toggle("ok", S.connected);
   pill.classList.toggle("bad", !S.connected);
-  $("#connText").textContent = S.connected ? "已连接" : "未连接";
+  $("#connText").textContent = S.connected ? "已连接" : (window.LZ75_PORTABLE ? "连接键盘" : "未连接");
 
   if (!S.connected) {
     $("#devline").textContent = snap.error ? ("连接失败：" + snap.error) : "键盘未连接";
@@ -744,7 +747,24 @@ function bindEvents() {
       toast("已恢复默认触发参数");
     } catch (e) { toast("重置失败：" + e.message, "err"); }
   });
-  $("#btnBackup").addEventListener("click", () => { window.location.href = "/api/backup"; });
+  $("#btnBackup").addEventListener("click", async () => {
+    if (window.LZ75_PORTABLE) {
+      try {
+        const data = await api("/api/backup");
+        const blob = new Blob([JSON.stringify(data, null, 1)], { type: "application/json" });
+        const a = document.createElement("a");
+        a.href = URL.createObjectURL(blob);
+        a.download = "lz75-backup.json";
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(a.href), 3000);
+        toast("备份已导出（下载 lz75-backup.json）");
+      } catch (e) { toast("导出失败：" + e.message, "err"); }
+      return;
+    }
+    window.location.href = "/api/backup";
+  });
   $("#fileRestore").addEventListener("change", async (ev) => {
     const f = ev.target.files[0];
     if (!f) return;
@@ -760,6 +780,20 @@ function bindEvents() {
   });
 
   $("#connPill").addEventListener("click", async () => {
+    if (window.LZ75_PORTABLE) {
+      try {
+        if (S.connected) {
+          await api("/api/disconnect", {});
+          toast("已断开键盘");
+          await loadState();
+        } else {
+          await api("/api/connect", {});
+          await loadState();
+          if (S.connected) toast("已连接键盘");
+        }
+      } catch (e) { toast("连接失败：" + e.message, "err"); }
+      return;
+    }
     try {
       if (S.connected) {
         await api("/api/disconnect", {});

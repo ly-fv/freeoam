@@ -1,5 +1,20 @@
 # 更新记录
 
+## v0.2.0 — 2026-12-29
+
+新增**免 Python 便携版**（单文件 HTML + WebHID）。
+
+### 新增
+- `lz75/web/webhid.js`：浏览器内设备层，WebHID 实现与 `server.py` 等价的 API（心跳、串行请求/多包应答匹配、逐键读写、行程监听、校准进度、灯光、备份恢复）
+- `tools/build_portable.py`：把 HTML/CSS/JS/布局数据内联为 `dist/LZ75-Driver-Portable.html`（约 88 KB）并生成 `dist/启动 LZ75 驱动.cmd`（Edge/Chrome `--app` 窗口启动器）
+- 前端便携化适配：`api()` 双通道、备份 Blob 下载、「连接键盘」授权流程、未连接引导条与徽标
+- 便携版连接后手动断开不再自动重连
+- `docs/PORTABLE.md`：便携版设计与测试说明
+- 测试：Mock HID 协议仿真 41 条断言全部通过；Mock 注入便携版 HTML 无头浏览器实测交互无 JS 报错
+
+### 存档
+- v0.1.0 源码已打 git tag 并导出 `releases/freeoam-lz75-v0.1.0.zip`
+
 ## v0.1.0 — 2026-12-29
 
 首个可用版本：自由者 LZ75（`0416:7401`，固件 V1_11_06）非官方驱动。
